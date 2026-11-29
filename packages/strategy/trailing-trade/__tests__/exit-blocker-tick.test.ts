@@ -52,6 +52,7 @@ const input = (o: {
   openOrders?: readonly OpenOrder[];
   currentPrice?: string;
   filters?: SymbolFilters;
+  minuteHigh?: string;
 }): TickInput<TTConfig, TTState, TTBundle> => ({
   clock: { nowMs: () => NOW_MS },
   rng: { next: () => 0 },
@@ -68,7 +69,23 @@ const input = (o: {
   market: {
     symbol: 'BTCUSDT',
     currentPrice: o.currentPrice ?? '50000',
-    candlesByInterval: {},
+    candlesByInterval:
+      o.minuteHigh === undefined
+        ? {}
+        : {
+            '1m': [
+              {
+                openTimeMs: NOW_MS - 60_000,
+                closeTimeMs: NOW_MS - 1,
+                open: o.minuteHigh,
+                high: o.minuteHigh,
+                low: o.minuteHigh,
+                close: o.minuteHigh,
+                volume: '1',
+                isClosed: true,
+              },
+            ],
+          },
     symbolInfo: {
       symbol: 'BTCUSDT',
       baseAsset: 'BTC',
@@ -188,6 +205,47 @@ describe('trailingTrade.tick — exitBlocker', () => {
       // The flag keeps its configured meaning: a stop IS configured; infeasibility is reported via the `stop-infeasible-dust` reason, not by falsifying this flag.
       hasDownsideExit: true,
     });
+  });
+
+  it('prices the dust rung off the raised band reference a recent 1m high sets', () => {
+    // The persisted blocker must quote the stop the arm would rest. After a fast fall the 1m high inside avgPriceMins lifts the clamp floor, so the reported stop moves up with it.
+    const dust = (minuteHigh?: string, sellEnabled = true) =>
+      trailingTrade.tick(
+        input({
+          config: cfg({
+            enabled: sellEnabled,
+            stopLossPercentage: '0.5',
+            protectiveStop: { enabled: true, onBandBlock: 'clamp', limitOffsetPercentage: '0.98' },
+          }),
+          currentPrice: '0.0118',
+          ...(minuteHigh === undefined ? {} : { minuteHigh }),
+          filters: {
+            minNotional: '1',
+            tickSize: '0.000001',
+            stepSize: '0.001',
+            minQty: '0.001',
+            maxQty: '1000000',
+            minPrice: '0.000001',
+            maxPrice: '1000000',
+            percentPriceBySide: {
+              bidMultiplierUp: '1.2',
+              bidMultiplierDown: '0.8',
+              askMultiplierUp: '1.2',
+              askMultiplierDown: '0.8',
+              avgPriceMins: 5,
+            },
+          },
+          state: state({ avgEntryPrice: '0.0118', heldQuantity: '0.00999' }),
+        }),
+      ).nextState.exitBlocker;
+    const fromLast = dust()?.detail?.['stopPrice'];
+    const fromHigh = dust('0.013')?.detail?.['stopPrice'];
+    expect(typeof fromLast).toBe('string');
+    expect(new Decimal(String(fromHigh)).gt(new Decimal(String(fromLast)))).toBe(true);
+    // With the sell side off the ladder never runs, so the held-tick record assesses the stop itself, off the same raised reference.
+    const off = dust('0.013', false);
+    expect(off?.reason).toBe('sell-disabled');
+    expect(off?.detail?.['hasDownsideExit']).toBe(true);
   });
 
   it('clears a stale blocker once the position is flat', () => {
