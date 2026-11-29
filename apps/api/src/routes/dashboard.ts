@@ -313,8 +313,10 @@ export const dashboardRouter = (di: DI): ApiHono => {
           benchmarkAsset: r.benchmarkAsset,
           benchmarkPriceQuote: r.benchmarkPriceQuote as DecimalString,
           feeBasis: r.feeBasis,
-          benchmarkPrices: (r.benchmarkPrices ?? undefined) as
-            Record<string, DecimalString> | undefined,
+          // Omitted when absent, as before: an explicit undefined does not satisfy the optional schema key under exactOptionalPropertyTypes.
+          ...(r.benchmarkPrices != null && {
+            benchmarkPrices: r.benchmarkPrices as Record<string, DecimalString>,
+          }),
         })),
       },
       200,

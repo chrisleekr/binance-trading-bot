@@ -163,6 +163,10 @@ unit:
 test-replay:
   stage: test
   needs: []
+  # Without Node the vitest bin falls back to Bun, whose child process has no `channel.unref`, so vitest 5.1.1's forks-pool watchdog throws before any test file loads and the lane fails with "no tests".
+  before_script:
+    - !reference [default, before_script]
+    - apk add --no-cache nodejs
   script: bash scripts/ci/test-replay.sh
 
 # apps/api integration tests against real Postgres + Redis service containers.

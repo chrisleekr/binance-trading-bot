@@ -55,6 +55,8 @@ A refused token gets a different challenge from a missing one. With no `Authoriz
 
 **Discovery documents live at the origin root.** RFC 9728 and RFC 8414 locate them at `/.well-known/<name>` on the origin, optionally followed by the resource path. `apps/api/src/routes/well-known.ts` forwards `oauth-protected-resource` to Better Auth unchanged and rewrites `oauth-authorization-server` and `openid-configuration` to `/api/auth/.well-known/<name>`.
 
+**The default token path is aliased.** A client holding no authorization-server metadata falls back to `POST /token` at the origin root (MCP authorization spec, "Fallbacks for Servers without Metadata Discovery"). `mountMcpRoutes` re-dispatches that request through the whole app to `/api/auth/oauth2/token`, so the flood limit, the `agent_token` rate limit and the `agent-token-issued` security event apply unchanged. `/authorize` and `/register` are not aliased. Any unmatched request that is not GET or HEAD, including a stray `POST`, gets the 404 JSON envelope rather than the single-page-app shell.
+
 ## Dispatch
 
 The endpoint serves both MCP protocol eras. A 2026-07-28 client sends the per-request envelope; a client still on a 2025 revision opens with `initialize` and is answered statelessly, by a fresh server from the same factory per request (`legacy: 'stateless'` in `apps/api/src/routes/mcp.ts`). Both pass the same bearer check, scopes and per-operator rate limit, and see the same tools. A JSON-RPC batch (which MCP dropped in 2025-06-18) is refused with 400 after the rate limit is charged, because the 2025 path would otherwise run up to 100 calls on one request's budget. No MCP session is kept, so a 2025 `GET` or `DELETE` gets 405.

@@ -284,6 +284,86 @@ describe('accountSnapshotSafetyHandler', () => {
     expect(persistAccount).toHaveBeenCalledTimes(1);
     expect(persistAccount).toHaveBeenCalledWith('a2', 'p2', expect.anything());
   });
+
+  describe('shared account read', () => {
+    const makeRest = () => ({
+      getAccount: vi.fn(async () => ({
+        balances: [{ asset: 'BTC', free: '1', locked: '0' }],
+        permissions: ['SPOT'],
+      })),
+    });
+    const base = (rest: { getAccount: unknown }, profiles: readonly ActiveProfile[]) => ({
+      logger: stubLogger,
+      listActive: () => profiles,
+      resolveBinance: async () => rest as never,
+      persistAccountPermissions: vi.fn(async () => undefined),
+      lastWsEventMs: async () => null,
+      accountInfoExists: async () => true,
+    });
+
+    it('reads getAccount once for four stale profiles on one account and persists each profile', async () => {
+      const rest = makeRest();
+      const persistAccount = vi.fn(async () => undefined);
+      const ps = ['p1', 'p2', 'p3', 'p4'].map((id) => profile(id, ['BTCUSDT']));
+      await accountSnapshotSafetyHandler({ ...base(rest, ps), persistAccount })(job);
+      expect(rest.getAccount).toHaveBeenCalledTimes(1);
+      expect(persistAccount).toHaveBeenCalledTimes(4);
+      for (const id of ['p1', 'p2', 'p3', 'p4'])
+        expect(persistAccount).toHaveBeenCalledWith('a1', id, expect.anything());
+    });
+
+    it('reads getAccount once per account', async () => {
+      const rest = makeRest();
+      const ps = [
+        profile('p1', ['A'], 'a1'),
+        profile('p2', ['B'], 'a1'),
+        profile('p3', ['C'], 'a2'),
+      ];
+      await accountSnapshotSafetyHandler({
+        ...base(rest, ps),
+        persistAccount: vi.fn(async () => undefined),
+      })(job);
+      expect(rest.getAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not read for a skipped profile, and one stale sibling still reads once', async () => {
+      const rest = makeRest();
+      const persistAccount = vi.fn(async () => undefined);
+      await accountSnapshotSafetyHandler({
+        ...base(rest, [profile('fresh', ['A']), profile('stale', ['B'])]),
+        persistAccount,
+        // Only the stale profile has no WS marker.
+        lastWsEventMs: async (_a: unknown, profileId: unknown) =>
+          profileId === 'fresh' ? 990_000 : null,
+        clock: { nowMs: () => 1_000_000 },
+      })(job);
+      expect(rest.getAccount).toHaveBeenCalledTimes(1);
+      expect(persistAccount).toHaveBeenCalledTimes(1);
+      expect(persistAccount).toHaveBeenCalledWith('a1', 'stale', expect.anything());
+    });
+
+    it('fails every awaiting profile when the shared read rejects, and retries next run', async () => {
+      const rest = makeRest();
+      rest.getAccount.mockRejectedValueOnce(new Error('REST 418'));
+      const persistAccount = vi.fn(async () => undefined);
+      const warn = vi.fn();
+      const handler = accountSnapshotSafetyHandler({
+        ...base(rest, [profile('p1', ['A']), profile('p2', ['B'])]),
+        logger: { ...stubLogger, warn, debug: vi.fn() } as unknown as Logger,
+        persistAccount,
+      });
+      await handler(job);
+      expect(rest.getAccount).toHaveBeenCalledTimes(1);
+      expect(persistAccount).not.toHaveBeenCalled();
+      expect(warn.mock.calls.map((c) => (c[0] as { profileId: string }).profileId).sort()).toEqual([
+        'p1',
+        'p2',
+      ]);
+      await handler(job);
+      expect(rest.getAccount).toHaveBeenCalledTimes(2);
+      expect(persistAccount).toHaveBeenCalledTimes(2);
+    });
+  });
 });
 
 describe('mapDustSnapshot', () => {
