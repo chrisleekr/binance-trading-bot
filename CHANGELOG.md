@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/chrisleekr/binance-trading-bot/compare/v1.11.0...v1.12.0) (2026-11-29)
+
+
+### Features
+
+* **momentum:** add deepDip entry trigger and band reference for protective stops ([#838](https://github.com/chrisleekr/binance-trading-bot/issues/838)) ([986e3df](https://github.com/chrisleekr/binance-trading-bot/commit/986e3df85e66b73fcb281f31a44f7aef3f031b47))
+
 ## [1.11.0](https://github.com/chrisleekr/binance-trading-bot/compare/v1.10.0...v1.11.0) (2026-11-21)
 
 
