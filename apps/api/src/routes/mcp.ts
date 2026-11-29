@@ -391,7 +391,7 @@ export const mountMcpRoutes = (app: ApiHono, di: DI): void => {
   if (!di.env.MCP_ENABLED) return;
   app.route('/', wellKnownRouter(di));
   app.route('/api/mcp', mcpRouter(di));
-  // Clients holding no authorization-server metadata fall back to `/token` at the origin root (MCP authorization spec, "Fallbacks for Servers without Metadata Discovery"). Re-dispatched through the whole app rather than into `di.auth.handler` because the `/api/*` flood limit, the cross-site guard exemption, the `agent_token` rate limit and the `agent-token-issued` security event all hang off the real path, so a direct handler call would be an unmetered, unaudited second token endpoint. `c.req.raw` is read after `requestBodyLimit`, so it is the request carrying the (possibly limit-wrapped) body.
+  // Clients holding no authorization-server metadata fall back to `/token` at the origin root (MCP authorization spec, "Fallbacks for Servers without Metadata Discovery"). Re-dispatched through the whole app rather than into `di.auth.handler` because the `/api/*` flood limit, the cross-site guard exemption, the `agent_token` rate limit and the `agent-token-issued` security event all hang off the real path, so a direct handler call would be an unmetered, unaudited second token endpoint. `c.req.raw` is read after `requestBodyLimit`, so it is the request carrying the (possibly limit-wrapped) body. Accepted cost: the global `*` middleware runs on both passes, so one refresh logs two lines and lands in `http_requests_total` twice, once as `route="/token"` (alias usage, timed across the inner request) and once under the real route.
   app.post('/token', (c) =>
     app.fetch(new Request(new URL('/api/auth/oauth2/token', c.req.url).href, c.req.raw), c.env),
   );
