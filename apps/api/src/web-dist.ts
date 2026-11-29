@@ -25,15 +25,11 @@ export interface WebDist {
   indexHtml: string;
 }
 
-// Hono notFound handler splitting unmatched routes: an /api/* path returns the
-// JSON error envelope (never the HTML shell, which the client would JSON-parse),
-// everything else renders index.html (no-store) for client-side deep-links.
-// Mounted after every /api router so it never shadows one. Type-only hono import
-// keeps this module free of the Bun-only hono/bun handlers.
+// Hono notFound handler splitting unmatched routes: an /api/* path or any request that is not GET/HEAD returns the JSON error envelope, and only a GET/HEAD of another path renders index.html (no-store) for client-side deep-links. The HTML shell is never sent to a client that JSON-parses it: a POST answered 200 with the shell hid a failed OAuth token refresh from the client. Mounted after every /api router so it never shadows one. Type-only hono import keeps this module free of the Bun-only hono/bun handlers.
 export const spaNotFound =
   (indexHtml: string): NotFoundHandler =>
   (c) =>
-    c.req.path.startsWith('/api')
+    c.req.path.startsWith('/api') || (c.req.method !== 'GET' && c.req.method !== 'HEAD')
       ? c.json({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404)
       : c.html(indexHtml, 200, { 'Cache-Control': 'no-store' });
 

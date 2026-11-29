@@ -21,9 +21,7 @@ import type { ActiveProfile } from 'profile-manager/profile-manager.js';
 import { createAccountSnapshotStore } from './account-snapshot.js';
 
 /**
- * Binance `getAccount` is weight-10. 4 concurrent calls per 5s cron tick
- * leave the per-IP weight budget largely free for the tick path — the
- * effective ceiling here is REST socket count, not Binance weight.
+ * Binance `getAccount` is weight-20. Profiles on one account share one wallet, so a run reads it once per account: each extra read spends 20 of the per-IP weight the order path is throttled on.
  */
 const ACCOUNT_SNAPSHOT_CONCURRENCY = 4;
 
@@ -75,6 +73,8 @@ export const accountSnapshotSafetyHandler = (deps: AccountSnapshotSafetyDeps) =>
     const threshold = deps.staleThresholdMs ?? 30_000;
     const reconcileInterval = deps.fullReconcileIntervalMs ?? 30_000;
     const profiles = deps.listActive();
+    // Per-run, so a rejected read is never cached into the next run.
+    const accountReads = new Map<AccountId, ReturnType<BinanceRestClient['getAccount']>>();
     const { ok, errors } = await fanOutBounded<ActiveProfile, RefreshOutcome>(
       profiles,
       async (profile) => {
@@ -105,7 +105,12 @@ export const accountSnapshotSafetyHandler = (deps: AccountSnapshotSafetyDeps) =>
           return 'skipped';
         const rest = await deps.resolveBinance(profile.operatorId, profile.accountId);
         if (!rest) return 'skipped';
-        const account = await rest.getAccount();
+        let read = accountReads.get(profile.accountId);
+        if (!read) {
+          read = rest.getAccount();
+          accountReads.set(profile.accountId, read);
+        }
+        const account = await read;
         await deps.persistAccount(profile.accountId, profile.profileId, account.balances);
         await deps.persistAccountPermissions(profile.accountId, account.permissions);
         lastFullReconcileMs.set(id, now);

@@ -55,6 +55,22 @@ describe('spaNotFound', () => {
     expect(await r.text()).toContain('shell');
   });
 
+  it('returns the JSON envelope for a non-GET request outside /api (never the HTML shell)', async () => {
+    const r = await app.request('/token', { method: 'POST', body: 'grant_type=refresh_token' });
+    expect(r.status).toBe(404);
+    expect(r.headers.get('content-type')).toContain('application/json');
+    expect(await r.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'not found' } });
+  });
+
+  it('still renders the SPA shell for a GET deep-link and for HEAD', async () => {
+    const get = await app.request('/some/deep/link');
+    expect(get.status).toBe(200);
+    expect(get.headers.get('content-type')).toContain('text/html');
+    const head = await app.request('/some/deep/link', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-type')).toContain('text/html');
+  });
+
   it('does not shadow a real /api route', async () => {
     const r = await app.request('/api/real');
     expect(r.status).toBe(200);

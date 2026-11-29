@@ -562,10 +562,11 @@ export const archiveRouter = (di: DI): ApiHono => {
 
     return c.json(
       {
-        items,
-        nextCursor,
-        recoverableSymbols,
-        unreconstructableSymbols,
+        // The four view=rollup fields are omitted rather than set to undefined: the schema declares them optional, and under exactOptionalPropertyTypes an explicit undefined is not an absent key. The wire body is the same either way.
+        ...(items !== undefined && { items }),
+        ...(nextCursor !== undefined && { nextCursor }),
+        ...(recoverableSymbols !== undefined && { recoverableSymbols }),
+        ...(unreconstructableSymbols !== undefined && { unreconstructableSymbols }),
         byIntent,
         bySource,
         // The resolved window, not the token: every surface reading these rollups plots the same period, and only the server knows where the operator's timezone cut it.

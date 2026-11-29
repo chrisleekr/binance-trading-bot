@@ -270,13 +270,15 @@ describe.skipIf(!HAS_INFRA)('MCP protocol boundary over a real token', () => {
    *
    * @param refreshToken - Refresh token from an earlier grant.
    * @param client - Credentials of the client that holds it.
+   * @param path - Token endpoint path on the origin; the default is the advertised one.
    * @returns The HTTP status and the decoded token response.
    */
   const refresh = async (
     refreshToken: string,
     client: { client_id: string; client_secret: string },
+    path = '/api/auth/oauth2/token',
   ): Promise<{ status: number; body: { access_token?: string; refresh_token?: string } }> => {
-    const res = await fetch(`${origin}/api/auth/oauth2/token`, {
+    const res = await fetch(`${origin}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', origin },
       body: new URLSearchParams({
@@ -689,6 +691,18 @@ describe.skipIf(!HAS_INFRA)('MCP protocol boundary over a real token', () => {
     expect(renewed.status, JSON.stringify(renewed.body)).toBe(200);
     expect(renewed.body.access_token).toBeTruthy();
     expect(renewed.body.access_token).not.toBe(offline.access_token);
+    expect((await rpc(renewed.body.access_token ?? '', 'server/discover')).status).toBe(200);
+  });
+
+  it('refreshes through the default /token path a client without discovery metadata falls back to', async () => {
+    // A client that lost its authorization-server metadata posts the refresh to the origin root. Answered by anything but the real token endpoint, the agent is locked out until a person authorizes again.
+    const offline = await tokensFor(`${MCP_SCOPE_READ} ${MCP_OFFLINE_SCOPE}`, [
+      'authorization_code',
+      'refresh_token',
+    ]);
+    const renewed = await refresh(offline.refresh_token ?? '', offline.client, '/token');
+    expect(renewed.status, JSON.stringify(renewed.body)).toBe(200);
+    expect(renewed.body.access_token).toBeTruthy();
     expect((await rpc(renewed.body.access_token ?? '', 'server/discover')).status).toBe(200);
   });
 

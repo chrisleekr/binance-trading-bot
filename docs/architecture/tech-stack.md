@@ -62,11 +62,11 @@ The stack serves plain HTTP and **does not bundle a reverse proxy** — put TLS 
 
 | Tool | Version | Why it is here |
 | --- | --- | --- |
-| **Bun** | 1.4.x | Runtime, package manager, and test-adjacent tooling. One binary, no Node install. |
+| **Bun** | 1.4.x | Runtime, package manager, and test-adjacent tooling. One binary for running the app. Vitest's forks pool still needs Node on `PATH`, so the test-replay CI lane installs it. |
 | **TypeScript** | 7.0.x | Strict end-to-end. `bun run typecheck` builds every package with project references. |
 | **Turborepo** | 2.x | Monorepo task graph and caching across `apps/*` and `packages/*`. |
-| **oxlint** | 1.93 | The single lint path. One whole-repo pass so cycle detection sees the full graph. |
-| **Vitest** | 4.x | Unit tests, with per-package coverage thresholds. |
+| **oxlint** | 1.95 | The single lint path. One whole-repo pass so cycle detection sees the full graph. |
+| **Vitest** | 5.x | Unit tests, with per-package coverage thresholds. |
 | **Playwright** | — | End-to-end tests and the docs screenshot capture. |
 
 ### Backend
@@ -77,26 +77,26 @@ The stack serves plain HTTP and **does not bundle a reverse proxy** — put TLS 
 | **`@hono/zod-openapi`** | 1.6.x | Routes declare Zod schemas; the OpenAPI spec and Swagger UI at `/docs` are generated from them. |
 | **Drizzle ORM** | 0.45.x | Typed queries. Migrations are **hand-authored SQL**, applied by a checksum-tracked runner. |
 | **pg** | 8.22.x | Postgres driver. |
-| **ioredis** | 6.0.x | Redis client, configured with `maxRetriesPerRequest: null` for BullMQ. |
-| **BullMQ** | 6.7.8 | Job queues: ticks, crons, backtest replays. Coalescing keys are pipe-delimited because BullMQ rejects a custom job id containing `:` (outside a legacy 3-part form). See [Worker pipeline](worker-pipeline.md). |
+| **ioredis** | 6.1.x | Redis client, configured with `maxRetriesPerRequest: null` for BullMQ. |
+| **BullMQ** | 6.7.10 | Job queues: ticks, crons, backtest replays. Coalescing keys are pipe-delimited because BullMQ rejects a custom job id containing `:` (outside a legacy 3-part form). See [Worker pipeline](worker-pipeline.md). |
 | **Better Auth** | 1.7.x | Session auth for one operator: password and OpenID Connect single sign-on, plus the OAuth 2.1 server for MCP agents when enabled. No email or SMTP; multi-factor comes from the identity provider. |
 | **decimal.js** | 10.6.x | **All money math.** Every price, quantity, balance, and P/L is a `Decimal` end to end; `number` is only for counters and timestamps. |
 | **Zod** | 4.4.x | The contract layer: config schemas, API payloads, and the generated config docs all come from these. |
 | **pino** | 10.3.x | Structured logging. |
-| **ws** | 8.22.x | Binance WebSocket streams. |
+| **ws** | 8.23.x | Binance WebSocket streams. |
 
 ### Frontend
 
 | Library                | Version | Why it is here                                               |
 | ---------------------- | ------- | ------------------------------------------------------------ |
 | **React**              | 19.x    | UI.                                                          |
-| **Vite**               | 8.2.x   | Build and dev server. Optionally emits a PWA (`VITE_PWA=1`). |
+| **Vite**               | 8.4.x   | Build and dev server. Optionally emits a PWA (`VITE_PWA=1`). |
 | **TanStack Router**    | 1.170.x | Type-safe routing; every surface is a real route.            |
-| **TanStack Query**     | 5.102.x | Server-state cache and polling.                              |
+| **TanStack Query**     | 5.108.x | Server-state cache and polling.                              |
 | **Tailwind CSS**       | 4.x     | Styling, via semantic colour tokens rather than raw colours. |
 | **shadcn/ui**          | —       | Component primitives, vendored into the repo.                |
 | **lightweight-charts** | 5.x     | Financial charts (candles).                                  |
-| **Recharts**           | 3.10.x  | Non-financial charts (equity curves, distributions).         |
+| **Recharts**           | 3.11.x  | Non-financial charts (equity curves, distributions).         |
 
 The web app carries **no `decimal.js`**. Money arrives from the api as pre-formatted strings, so summation always happens server-side.
 
