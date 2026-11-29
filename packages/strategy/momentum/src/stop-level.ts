@@ -257,6 +257,7 @@ export const resolveStopLevel = (
         reference: bandContext.reference ?? '',
         band: bandContext.band,
         limitOffset,
+        lastPrice: bandContext.lastPrice,
       });
       resolved = {
         effectiveHigh,

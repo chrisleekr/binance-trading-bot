@@ -1,6 +1,7 @@
 import { isRestingSell } from '@app/contracts';
 import { Decimal, roundToStep, toFixedStep } from '@app/money';
 import type {
+  Candle,
   ConfigDiagnostic,
   MetricEntry,
   OpenOrder,
@@ -443,10 +444,12 @@ export const percentPriceBySideRefusal = (params: {
   };
 };
 
-// Absorbs the gap between the caller's last-trade `reference` and the 5-minute
-// mean the exchange bands against. Measured drift is under 0.05%; the error that
-// matters is last BELOW the mean during a fast fall, exactly when the stop must
-// land. 1% is ~25x the observed drift and costs 1% of stop distance.
+// Residual slack on top of {@link exchangeBandReference}, which already covers the
+// exchange's average price whenever the 1m candles span its window. What is left
+// to absorb is what those candles cannot see: a tick-sampling gap, a missing
+// candle, and a price grid that floors the trigger by a tick. 1% is far above
+// each. Accepted cost: for up to `avgPriceMins` minutes after a fast fall the
+// clamped stop sits nearer the market than the exchange strictly requires.
 const EXCHANGE_FLOOR_MARGIN = new Decimal('1.01');
 
 // The maximum stop distance at which the clamp still has somewhere to raise to.
@@ -462,11 +465,52 @@ const CLAMP_SPENT_AT_OR_BELOW = new Decimal(1).minus(new Decimal(1).div(EXCHANGE
  * reference price the caller already holds and the symbol's published band.
  * Both nullable — a preview may carry neither and a symbol may publish no band —
  * which reads as "do not clamp", never as "clamp to zero".
+ *
+ * `lastPrice` is the last trade, set when `reference` was raised above it (see {@link exchangeBandReference}) so the clamp can refuse a floor that would sit at or above the market. Absent or null means `reference` is itself the last trade.
  */
 export interface StopBandContext {
   readonly reference: string | null;
+  readonly lastPrice?: string | null;
   readonly band: PercentPriceBySideFilter | null | undefined;
 }
+
+/**
+ * The reference price to hand {@link clampStopToExchangeFloor}: the larger of the last trade and the highest price traded inside the band's `avgPriceMins` window.
+ *
+ * Binance bands against the AVERAGE price of the last `avgPriceMins` minutes, and an average cannot exceed the highest price traded in that window. During a fast fall the average sits well above the last trade, so a floor measured from the last trade lands under the real one and the exchange refuses the stop. A dip-buying entry happens exactly there.
+ *
+ * `currentPrice` unchanged on every ambiguity: no band, a band that is not an object, an unusable `avgPriceMins`, an unparseable `currentPrice`, or no candle inside the window. A candle whose `high` is not a positive finite number is skipped.
+ *
+ * @param params.currentPrice - The last trade price, the floor the result never drops below.
+ * @param params.minuteCandles - 1m candles, forming one included; only `high` and `closeTimeMs` are read.
+ * @param params.band - The symbol's published band, read for `avgPriceMins` only.
+ * @param params.nowMs - Reads the tick clock, only when there are candles to window; a candle counts when it closes after `now - avgPriceMins` minutes.
+ * @returns A decimal string, never below `currentPrice`.
+ */
+export const exchangeBandReference = (params: {
+  readonly currentPrice: string;
+  readonly minuteCandles: readonly Candle[];
+  readonly band: PercentPriceBySideFilter | null | undefined;
+  readonly nowMs: () => number;
+}): string => {
+  const { currentPrice, minuteCandles, band, nowMs } = params;
+  if (typeof band !== 'object' || band === null) return currentPrice;
+  const current = positiveDecimal(currentPrice);
+  const mins = band.avgPriceMins;
+  if (current === null || typeof mins !== 'number' || !Number.isFinite(mins) || mins <= 0) {
+    return currentPrice;
+  }
+  // Read lazily: a recorded replay frame carries a clock with no callable `nowMs`, and with no candles there is nothing to window.
+  if (minuteCandles.length === 0) return currentPrice;
+  const cutoff = nowMs() - mins * 60_000;
+  let highest = current;
+  for (const candle of minuteCandles) {
+    if (candle.closeTimeMs <= cutoff) continue;
+    const high = positiveDecimal(candle.high);
+    if (high !== null && high.gt(highest)) highest = high;
+  }
+  return highest.eq(current) ? currentPrice : highest.toFixed();
+};
 
 /**
  * Raise a stop trigger to the lowest level Binance's `PERCENT_PRICE_BY_SIDE`
@@ -474,8 +518,9 @@ export interface StopBandContext {
  *
  * Both legs are banded and the LOWER one binds, so an acceptable stop needs
  * `stop × limitOffset >= reference × askMultiplierDown`. Inverting that gives
- * the trigger floor, which {@link EXCHANGE_FLOOR_MARGIN} then lifts clear of the
- * exchange's own averaged reference.
+ * the trigger floor, which {@link EXCHANGE_FLOOR_MARGIN} then lifts a little higher.
+ * The caller should pass {@link exchangeBandReference} as `reference` on a live
+ * tick, because the exchange bands against its average price, not the last trade.
  *
  * Identity on every ambiguity — no band, a band that is not an object, an
  * unparseable multiplier or reference, an unusable offset, no stop to raise, a
@@ -483,6 +528,8 @@ export interface StopBandContext {
  * strictly below the reference: that is the config-shaped case where no price
  * movement can arm the stop, and a trigger resting at or above the market fires
  * on contact, which is a market sell wearing a stop's name.
+ *
+ * Identity ALSO when a parseable `lastPrice` is at or below the floor, for the same reason measured against the real market: `reference` may have been raised above the last trade, and a trigger at or above the last trade fires on contact. When the fall inside the exchange's averaging window is deeper than the band allows, no placeable stop exists below the market, so the level is left alone and the exchange refuses the order until its average catches down, as it did before the reference was raised.
  *
  * Tightening protection is the accepted cost. A clamped stop sits nearer the
  * market than the operator asked for, which is the tradeoff of having a resting
@@ -497,8 +544,9 @@ export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
   readonly reference: string;
   readonly band: PercentPriceBySideFilter | null | undefined;
   readonly limitOffset: Decimal;
+  readonly lastPrice?: string | null | undefined;
 }): { readonly stop: TStop | Decimal; readonly clamped: boolean } => {
-  const { stop, reference, band, limitOffset } = params;
+  const { stop, reference, band, limitOffset, lastPrice } = params;
   const identity = { stop, clamped: false };
   if (stop === null) return identity;
   // Cast, not parsed, exactly as in `percentPriceBySideRefusal`: the cached
@@ -512,6 +560,8 @@ export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
 
   const floor = ref.mul(down).div(limitOffset).mul(EXCHANGE_FLOOR_MARGIN);
   if (!floor.lt(ref) || stop.gte(floor)) return identity;
+  const last = positiveDecimal(lastPrice);
+  if (last !== null && !floor.lt(last)) return identity;
   return { stop: floor, clamped: true };
 };
 

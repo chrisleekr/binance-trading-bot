@@ -137,6 +137,30 @@ describe('momentumRequiredWindow', () => {
     ).toBe(352);
   });
 
+  it('needs the hold limit plus 16 candles under the deep dip trigger', () => {
+    expect(
+      momentumRequiredWindow(cfg({ ema: { fast: 9, slow: 50 }, entryTrigger: 'deepDip' })),
+    ).toBe(64);
+    expect(
+      momentumRequiredWindow(
+        cfg({ ema: { fast: 9, slow: 50 }, entryTrigger: 'deepDip', deepDip: { maxHoldBars: 10 } }),
+      ),
+    ).toBe(51);
+    expect(
+      momentumRequiredWindow(
+        cfg({ ema: { fast: 9, slow: 50 }, entryTrigger: 'deepDip', deepDip: { maxHoldBars: 300 } }),
+      ),
+    ).toBe(316);
+  });
+
+  it('keeps the deep dip need after a trigger switch while the deepDip block remains', () => {
+    expect(
+      momentumRequiredWindow(
+        cfg({ ema: { fast: 9, slow: 50 }, entryTrigger: 'trend', deepDip: { maxHoldBars: 300 } }),
+      ),
+    ).toBe(316);
+  });
+
   it('needs the 200-candle average plus one under the MA cluster trigger', () => {
     expect(
       momentumRequiredWindow(cfg({ ema: { fast: 9, slow: 50 }, entryTrigger: 'maCluster' })),

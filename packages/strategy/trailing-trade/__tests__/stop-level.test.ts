@@ -135,6 +135,7 @@ const candle = (close: string) => ({
 const input = (
   protectiveStop: unknown,
   currentPrice: string,
+  minuteHigh?: string,
 ): TickInput<TTConfig, TTState, TTBundle> =>
   ({
     config: {
@@ -151,10 +152,14 @@ const input = (
       buy: {},
       candleInterval: '1h',
     },
+    clock: { nowMs: () => 0 },
     market: {
       symbol: 'BTCUSDT',
       currentPrice,
-      candlesByInterval: { '1h': [candle(currentPrice)] },
+      candlesByInterval: {
+        '1h': [candle(currentPrice)],
+        ...(minuteHigh === undefined ? {} : { '1m': [{ ...candle(minuteHigh), closeTimeMs: -1 }] }),
+      },
       symbolInfo: SYMBOL_INFO,
     },
     openOrders: [],
@@ -285,6 +290,14 @@ describe('the sell gate reads the resolved level, clamp included', () => {
     expect(clamped.kind).toBe('noop');
   });
 
+  it('floors the stop against the recent 1m high, so a fast fall reads the same level the resting order will', () => {
+    // At 92 the floor from the last trade is 84.05, under the 85 stop, so nothing moves. The 1m high of 95 lifts the floor to 86.8, still under the last trade, so the clamp raises the stop and the gate stays quiet.
+    expect(evaluateSellGate(input(CLAMP_ON, '92'), held()).kind).toBe('noop');
+    expect(evaluateSellGate(input(CLAMP_ON, '92', '95'), held()).kind).toBe('noop');
+    // A 1m high of 100 would lift the floor to 91.36, under 92 as well; at 91 it would sit above the last trade, so the clamp stands aside and the position is not sold by it.
+    expect(evaluateSellGate(input(CLAMP_ON, '91', '100'), held()).kind).toBe('noop');
+  });
+
   it('still exits at the configured stop, which is where the clamp goes inert', () => {
     // At a price of 85 the floor is 77.65, under the configured stop, so the
     // clamp returns it untouched — the two modes must agree exactly here, and a
@@ -335,6 +348,7 @@ describe('the exit rung and the protective-stop arm price one position identical
   const coarseInput = (heldQuantity: string): TickInput<TTConfig, TTState, TTBundle> =>
     ({
       config: COARSE_CONFIG,
+      clock: { nowMs: () => 0 },
       market: {
         symbol: 'ZECBTC',
         currentPrice: '0.0000025',

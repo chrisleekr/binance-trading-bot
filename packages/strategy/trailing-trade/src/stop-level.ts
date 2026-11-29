@@ -100,6 +100,7 @@ export const resolveTTStopLevel = (params: {
     reference: bandContext.reference ?? '',
     band: bandContext.band,
     limitOffset,
+    lastPrice: bandContext.lastPrice,
   });
   return { stop: clamped.stop, floorClamped: clamped.clamped };
 };

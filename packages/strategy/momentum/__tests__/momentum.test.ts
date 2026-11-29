@@ -4738,6 +4738,85 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
     expect(new Decimal(params.price).gte(new Decimal('8.8320').mul('0.9'))).toBe(true);
   });
 
+  // Fast fall: last trade 0.780, but the 1m highs five minutes back were 0.828, so the exchange's 5-minute average is far above the last trade. Flooring from the last trade alone priced the limit leg at 0.630, under the real floor, and the order was refused -1013.
+  it('onBandBlock clamp floors against the recent 1m high, not the last trade, in a fast fall', () => {
+    const minute = (closeTimeMs: number, high: string): Candle => ({
+      openTimeMs: closeTimeMs - 60_000,
+      closeTimeMs,
+      open: high,
+      high,
+      low: '0.780',
+      close: '0.780',
+      volume: '1',
+      isClosed: true,
+    });
+    const out = momentum.tick(
+      bandInput('0.780', {
+        config: cfg({
+          trailingStopPct: '0.3',
+          protectiveStop: { enabled: true, limitOffsetPercentage: '0.98', onBandBlock: 'clamp' },
+        }),
+        closes: mkCandles(['0.8', '0.8', '0.8', '0.8']),
+        state: heldPosition({ entryPrice: '0.830', highSinceEntry: '0.800', heldQuantity: '100' }),
+        openOrders: [],
+        balances: {
+          USDT: QUOTE_BALANCE,
+          BTC: { asset: 'BTC', free: new Decimal('100'), locked: new Decimal('0') },
+        },
+        filters: {
+          ...BAND_FILTERS,
+          percentPriceBySide: { ...BAND_FILTERS.percentPriceBySide!, askMultiplierDown: '0.8' },
+        },
+        oneMinute: [minute(-120_000, '0.828'), minute(-400_000, '0.900')],
+      }),
+    );
+    expect(out.nextState.protectiveStopBlocker).toBeNull();
+    const place = out.decisions[0];
+    if (place?.type !== 'place-order') throw new Error('expected a place-order');
+    const params = place.params as { stopPrice: string; price: string };
+    expect(new Decimal(params.price).gte(new Decimal('0.828').mul('0.8'))).toBe(true);
+    // The 0.900 high closed outside the 5-minute window and must not lift the floor further.
+    expect(new Decimal(params.price).lt(new Decimal('0.900').mul('0.8'))).toBe(true);
+  });
+
+  // The 0.960 high lifts the floor to 0.7915, above the 0.780 last trade. A trigger at or above the market fires on contact, so the clamp must stand aside rather than market-sell a position seconds after a dip entry.
+  it('onBandBlock clamp never sells when the raised floor would sit above the last trade', () => {
+    const out = momentum.tick(
+      bandInput('0.780', {
+        config: cfg({
+          trailingStopPct: '0.3',
+          protectiveStop: { enabled: true, limitOffsetPercentage: '0.98', onBandBlock: 'clamp' },
+        }),
+        closes: mkCandles(['0.8', '0.8', '0.8', '0.8']),
+        state: heldPosition({ entryPrice: '0.970', highSinceEntry: '0.800', heldQuantity: '100' }),
+        openOrders: [],
+        balances: {
+          USDT: QUOTE_BALANCE,
+          BTC: { asset: 'BTC', free: new Decimal('100'), locked: new Decimal('0') },
+        },
+        filters: {
+          ...BAND_FILTERS,
+          percentPriceBySide: { ...BAND_FILTERS.percentPriceBySide!, askMultiplierDown: '0.8' },
+        },
+        oneMinute: [
+          {
+            openTimeMs: -180_000,
+            closeTimeMs: -120_000,
+            open: '0.960',
+            high: '0.960',
+            low: '0.780',
+            close: '0.780',
+            volume: '1',
+            isClosed: true,
+          },
+        ],
+      }),
+    );
+    expect(out.nextState.heldQuantity).toBe('100');
+    expect(out.metrics).not.toContainEqual(expect.objectContaining({ name: 'momentum.exit' }));
+    expect(JSON.stringify(out.decisions)).not.toContain('"reason":"exit"');
+  });
+
   const CLAMP_CFG = cfg({
     trailingStopPct: '0.15',
     protectiveStop: { enabled: true, limitOffsetPercentage: '0.98', onBandBlock: 'clamp' },
@@ -5605,5 +5684,229 @@ describe('momentum.tick — break-even lock', () => {
       }),
     );
     expect(out.decisions[0]).toEqual({ type: 'noop' });
+  });
+});
+
+describe('momentum.tick — deepDip trigger', () => {
+  const HOUR = 3_600_000;
+  // Candles span 99 to 101 around a flat 100 close, so ATR(14) is exactly 2 and the default dip level is 100 - 4.5 * 2 = 91 and the target from a 91 entry is 91 + 4 * 2 = 99.
+  const ddCandles = (length: number, intervalMs = HOUR): Candle[] =>
+    Array.from({ length }, (_, i) => ({
+      openTimeMs: i * intervalMs,
+      closeTimeMs: (i + 1) * intervalMs - 1,
+      open: '100',
+      high: '101',
+      low: '99',
+      close: '100',
+      volume: '1',
+      isClosed: true,
+    }));
+  const ddCfg = (over: Record<string, unknown> = {}) => cfg({ entryTrigger: 'deepDip', ...over });
+  // Close time of the 20th candle, the signal candle every held case below was bought on.
+  const STAMP = 20 * HOUR - 1;
+  const heldDip = (entryLayer: 'deep-dip' | null = 'deep-dip') =>
+    longState({
+      entryPrice: '91',
+      highSinceEntry: '91',
+      heldQuantity: '1',
+      lastEntryCandleMs: STAMP,
+      entryLayer,
+    });
+  const exitReason = (out: ReturnType<typeof momentum.tick>): string | undefined =>
+    out.metrics.find((m) => m.name === 'momentum.exit')?.tags?.reason;
+  const tickHeld = (
+    after: number,
+    currentPrice: string,
+    config = ddCfg({ deepDip: { maxHoldBars: 2 } }),
+    entryLayer: 'deep-dip' | null = 'deep-dip',
+    intervalMs = HOUR,
+  ) => {
+    const candles = ddCandles(20 + after, intervalMs);
+    const base = mkInput({
+      closes: candles,
+      currentPrice,
+      state: { ...heldDip(entryLayer), lastEntryCandleMs: 20 * intervalMs - 1 },
+      config,
+    });
+    return momentum.tick({
+      ...base,
+      market: { ...base.market, candlesByInterval: { [config.candleInterval]: candles } },
+    });
+  };
+  const tickFlat = (currentPrice: string, candles = ddCandles(20), state = flat()) =>
+    momentum.tick(mkInput({ closes: candles, currentPrice, state, config: ddCfg() }));
+
+  it('buys when the live price reaches the dip level and stamps the deep-dip layer', () => {
+    const out = tickFlat('91');
+    expect(out.decisions[0]).toMatchObject({
+      type: 'place-order',
+      intent: { side: 'BUY', reason: 'entry' },
+    });
+    expect(out.logs[0]?.message).toBe('momentum: entry on a deep dip under the last close');
+    expect(out.nextState.entryLayer).toBe('deep-dip');
+    expect(out.nextState.lastEntryCandleMs).toBe(STAMP);
+    expect(tickFlat('80').decisions[0]).toMatchObject({ type: 'place-order' });
+  });
+
+  it('does not buy one tick above the level and says how far price still has to fall', () => {
+    const out = tickFlat('91.01');
+    expect(out.decisions).toEqual([{ type: 'noop' }]);
+    expect(out.logs[0]?.message).toBe('momentum: flat, no deep dip');
+    expect(out.logs[0]?.context).toMatchObject({
+      symbol: 'BTCUSDT',
+      dipLevel: '91',
+      dropToDipPercent: '0.01',
+      atr: '2',
+      trendGate: 'pass',
+      waitingFor: 'price-to-fall-to-dip-level',
+    });
+  });
+
+  it('reports deep-dip-history while the window is too short to measure ATR', () => {
+    const out = tickFlat('50', ddCandles(14));
+    expect(out.decisions).toEqual([{ type: 'noop' }]);
+    expect(out.logs[0]?.context).toMatchObject({
+      dipLevel: null,
+      dropToDipPercent: null,
+      atr: null,
+      waitingFor: 'deep-dip-history',
+    });
+  });
+
+  it('does not buy twice on the same candle', () => {
+    const out = tickFlat('91', ddCandles(20), { ...flat(), lastEntryCandleMs: STAMP });
+    expect(out.decisions).toEqual([{ type: 'noop' }]);
+    expect(out.logs[0]?.message).toBe('momentum: entry suppressed, already entered on this candle');
+  });
+
+  it('does not buy on the candle that closed before the last exit', () => {
+    const out = tickFlat('91', ddCandles(20), { ...flat(), lastExitMs: STAMP + 1 });
+    expect(out.decisions).toEqual([{ type: 'noop' }]);
+  });
+
+  it('sells at the target with reason dip-target, and holds just under it', () => {
+    expect(tickHeld(1, '98.99').decisions).toEqual([{ type: 'noop' }]);
+    const out = tickHeld(1, '99');
+    expect(out.decisions.some((d) => d.type === 'place-order')).toBe(true);
+    expect(exitReason(out)).toBe('dip-target');
+  });
+
+  it('traces where a held dip position sells: the target, the rise still needed, and the time-stop deadline', () => {
+    const out = tickHeld(1, '97');
+    expect(out.logs[0]?.message).toBe('momentum: holding long');
+    expect(out.logs[0]?.context).toMatchObject({
+      dipTarget: '99',
+      riseToDipTargetPercent: '2.06',
+      dipTimeStopAtMs: STAMP + 2 * HOUR,
+    });
+    // The deadline follows the candle length, like the time stop it describes.
+    const fourH = ddCfg({ candleInterval: '4h', deepDip: { maxHoldBars: 2 } });
+    expect(tickHeld(1, '97', fourH, 'deep-dip', 4 * HOUR).logs[0]?.context).toMatchObject({
+      dipTimeStopAtMs: 20 * 4 * HOUR - 1 + 2 * 4 * HOUR,
+    });
+  });
+
+  it('traces a null target once the signal candle has left the window, and no dip legs on a position another trigger opened', () => {
+    const candles = ddCandles(21).slice(8);
+    const base = mkInput({
+      closes: candles,
+      currentPrice: '97',
+      state: heldDip(),
+      config: ddCfg(),
+    });
+    const short = momentum.tick({
+      ...base,
+      market: { ...base.market, candlesByInterval: { '1h': candles } },
+    });
+    expect(short.logs[0]?.context).toMatchObject({
+      dipTarget: null,
+      riseToDipTargetPercent: null,
+      dipTimeStopAtMs: STAMP + 48 * HOUR,
+    });
+    const foreign = tickHeld(1, '97', undefined, null).logs[0];
+    expect(foreign?.message).toBe('momentum: holding long');
+    expect(foreign?.context).not.toHaveProperty('dipTarget');
+    expect(foreign?.context).not.toHaveProperty('dipTimeStopAtMs');
+  });
+
+  it('sells with time-stop exactly at maxHoldBars candles, and holds one candle earlier', () => {
+    expect(tickHeld(1, '96').decisions).toEqual([{ type: 'noop' }]);
+    const out = tickHeld(2, '96');
+    expect(out.decisions.some((d) => d.type === 'place-order')).toBe(true);
+    expect(exitReason(out)).toBe('time-stop');
+  });
+
+  it('reads the candle length off the window, so the time stop holds on a 4h interval too', () => {
+    const fourH = ddCfg({ candleInterval: '4h', deepDip: { maxHoldBars: 2 } });
+    expect(tickHeld(1, '96', fourH, 'deep-dip', 4 * HOUR).decisions).toEqual([{ type: 'noop' }]);
+    expect(exitReason(tickHeld(2, '96', fourH, 'deep-dip', 4 * HOUR))).toBe('time-stop');
+    expect(exitReason(tickHeld(1, '99', fourH, 'deep-dip', 4 * HOUR))).toBe('dip-target');
+  });
+
+  it('reads the default 48-candle hold limit when the block is absent', () => {
+    expect(exitReason(tickHeld(48, '96', ddCfg()))).toBe('time-stop');
+    expect(tickHeld(47, '96', ddCfg()).decisions).toEqual([{ type: 'noop' }]);
+  });
+
+  it('gives a position another trigger opened neither leg', () => {
+    expect(tickHeld(1, '99', undefined, null).decisions).toEqual([{ type: 'noop' }]);
+    expect(tickHeld(2, '96', undefined, null).decisions).toEqual([{ type: 'noop' }]);
+  });
+
+  it('gives a deep-dip position with no entry stamp neither leg', () => {
+    const candles = ddCandles(22);
+    const out = momentum.tick(
+      mkInput({
+        closes: candles,
+        currentPrice: '99',
+        state: { ...heldDip(), lastEntryCandleMs: null },
+        config: ddCfg({ deepDip: { maxHoldBars: 2 } }),
+      }),
+    );
+    expect(out.decisions).toEqual([{ type: 'noop' }]);
+  });
+
+  it('does not sell a deep-dip position on the EMA cross-down, and still sells any other one', () => {
+    const held = (entryLayer: 'deep-dip' | null) =>
+      momentum.tick(
+        mkInput({
+          closes: mkCandles(CROSS_DOWN),
+          currentPrice: '6',
+          state: longState({
+            entryPrice: '6',
+            highSinceEntry: '6',
+            heldQuantity: '10',
+            entryLayer,
+          }),
+        }),
+      );
+    expect(held('deep-dip').decisions).toEqual([{ type: 'noop' }]);
+    expect(exitReason(held(null))).toBe('ema-cross');
+  });
+
+  it('keeps both legs on a deep-dip position after the operator switches triggers', () => {
+    const switched = cfg({ deepDip: { maxHoldBars: 2 } });
+    expect(exitReason(tickHeld(1, '99', switched))).toBe('dip-target');
+    expect(exitReason(tickHeld(2, '96', switched))).toBe('time-stop');
+  });
+
+  it('accepts entryTrigger deepDip with defaults and rejects out-of-range leaves', () => {
+    expect(MomentumConfigSchema.parse(cfg({ deepDip: {} })).deepDip).toEqual({
+      dropAtrMultiple: '4.5',
+      targetAtrMultiple: '4',
+      maxHoldBars: 48,
+    });
+    expect(MomentumConfigSchema.safeParse(ddCfg()).success).toBe(true);
+    for (const bad of [
+      { dropAtrMultiple: '0' },
+      { targetAtrMultiple: '-1' },
+      { maxHoldBars: 0 },
+      { maxHoldBars: 1.5 },
+      { maxHoldBars: 984 },
+    ])
+      expect(MomentumConfigSchema.safeParse({ ...cfg(), deepDip: bad }).success).toBe(false);
+    expect(
+      MomentumConfigSchema.safeParse({ ...cfg(), deepDip: { maxHoldBars: 983 } }).success,
+    ).toBe(true);
   });
 });

@@ -580,6 +580,34 @@ const MomentumWeekendGapSchema = z
     'Weekend gap trigger only: how big a weekend dip to buy and how long to wait for the recovery.',
   );
 
+/** Thresholds for `entryTrigger: 'deepDip'`. Defaults are the 1h setting the 2025-26 research chose (4.5 ATR drop, 4 ATR target, 48 candles). */
+const MomentumDeepDipSchema = z
+  .object({
+    dropAtrMultiple: decimalString('dropAtrMultiple must be greater than 0', { gt: 0 })
+      .default('4.5')
+      .describe(
+        'How far the live price must fall under the last closed candle, measured in ATR (the average candle range over 14 candles). 4.5 means a buy once price is 4.5 ATRs under that close. Larger waits for deeper dips and buys less often.',
+      ),
+    targetAtrMultiple: decimalString('targetAtrMultiple must be greater than 0', { gt: 0 })
+      .default('4')
+      .describe(
+        'How far above the entry price to sell, measured in the ATR of the candle that triggered the buy. 4 means sell once price is 4 ATRs over the entry. Smaller takes smaller wins sooner.',
+      ),
+    maxHoldBars: z
+      .number()
+      .int()
+      .positive()
+      // The held position re-reads its signal candle's ATR from the window, so the hold limit plus the ATR look-back must fit the hard window ceiling.
+      .max(MAX_CANDLE_WINDOW - 16)
+      .default(48)
+      .describe(
+        'How many candles to hold before selling regardless of price. 48 candles on a 1h interval is two days.',
+      ),
+  })
+  .describe(
+    'Deep dip trigger only: how far a dip must fall under the last close to buy, and where to take profit. In the 2025-26 1h research (ATR trail 6, target 4, 48 candles) on nine pre-chosen large caps and a second pre-chosen list of twelve it made money over the last 90 days, both six-month halves and 365 days and beat 99-100% of random entries with the same exits; on the five majors it failed the last 90 days. Most trades win small and a stop-out loses about six ATRs, so it is meant for a small probation profile. The EMA cross-down does not sell a position this trigger opened.',
+  );
+
 /** Threshold for `entryTrigger: 'maCluster'`. Default is the 1h setting the 2025-26 research chose (averages within 1% of each other). */
 const MomentumMaClusterSchema = z
   .object({
@@ -731,10 +759,11 @@ export const MomentumConfigSchema = z.object({
       'obvLead',
       'weekendGap',
       'trendQuality',
+      'deepDip',
     ])
     .optional()
     .describe(
-      'When to buy. "Cross" buys only on the candle where the fast average crosses above the slow one, so a coin that is already trending when it is added waits for it to dip and cross again. "Trend" buys on any candle close while the fast average is above the slow one, still subject to the trend filter and extension guard, at most once per candle. "Breakout" buys when a candle closes above the highest price of the previous `breakoutLookback` candles; the EMAs then only matter for the cross-down exit, and the entry margin is not applied. "Impulse" buys after a heavy-volume up candle (see `impulse`), betting the surge continues; the EMAs then only matter for the cross-down exit. "MA cluster" buys when a candle closes above the 20, 50, 100 and 200 candle averages after they have bunched together (see `maCluster`); the EMAs then only matter for the cross-down exit. "Exhaustion" buys a fast slide that has run far under the 400-candle average with RSI oversold (see `exhaustion`), betting on a bounce; it buys against the trend, so it needs the trend filter off or on its "below" side, and is meant for a small profile with a tight ATR trail. "OBV lead" buys when on-balance volume makes a new high over `obvLead.lookback` candles while the close is still under its own high and the market is not choppy (see `obvLead`), betting price follows the volume; it is meant for a small profile. "Weekend gap" buys the Sunday 22:00 UTC candle (the hour CME bitcoin futures reopen) when it closes more than `weekendGap.minGap` under the Friday 20:00 UTC candle (the hour CME closes), betting price climbs back to the Friday close within about three days (see `weekendGap`); it sells at the Friday close or after `weekendGap.maxHoldBars` candles. It only works with `candleInterval` set to `1h`: on any other interval it never buys. It lost in 2024, so it is meant for a small profile. "Trend quality" buys when the last `trendQuality.lookback` closes sit on a straight rising line (R-squared above `trendQuality.minRSquared`), the close is above that line, and the trend was not already straight a candle ago (see `trendQuality`); the EMAs then only matter for the cross-down exit. It is meant for a small profile with a wide ATR trail.',
+      'When to buy. "Cross" buys only on the candle where the fast average crosses above the slow one, so a coin that is already trending when it is added waits for it to dip and cross again. "Trend" buys on any candle close while the fast average is above the slow one, still subject to the trend filter and extension guard, at most once per candle. "Breakout" buys when a candle closes above the highest price of the previous `breakoutLookback` candles; the EMAs then only matter for the cross-down exit, and the entry margin is not applied. "Impulse" buys after a heavy-volume up candle (see `impulse`), betting the surge continues; the EMAs then only matter for the cross-down exit. "MA cluster" buys when a candle closes above the 20, 50, 100 and 200 candle averages after they have bunched together (see `maCluster`); the EMAs then only matter for the cross-down exit. "Exhaustion" buys a fast slide that has run far under the 400-candle average with RSI oversold (see `exhaustion`), betting on a bounce; it buys against the trend, so it needs the trend filter off or on its "below" side, and is meant for a small profile with a tight ATR trail. "OBV lead" buys when on-balance volume makes a new high over `obvLead.lookback` candles while the close is still under its own high and the market is not choppy (see `obvLead`), betting price follows the volume; it is meant for a small profile. "Weekend gap" buys the Sunday 22:00 UTC candle (the hour CME bitcoin futures reopen) when it closes more than `weekendGap.minGap` under the Friday 20:00 UTC candle (the hour CME closes), betting price climbs back to the Friday close within about three days (see `weekendGap`); it sells at the Friday close or after `weekendGap.maxHoldBars` candles. It only works with `candleInterval` set to `1h`: on any other interval it never buys. It lost in 2024, so it is meant for a small profile. "Trend quality" buys when the last `trendQuality.lookback` closes sit on a straight rising line (R-squared above `trendQuality.minRSquared`), the close is above that line, and the trend was not already straight a candle ago (see `trendQuality`); the EMAs then only matter for the cross-down exit. It is meant for a small profile with a wide ATR trail. "Deep dip" buys the moment the live price falls `deepDip.dropAtrMultiple` ATRs (ATR, the average candle range) under the last closed candle\'s close, betting on a bounce (see `deepDip`); it sells at `deepDip.targetAtrMultiple` ATRs over the entry or after `deepDip.maxHoldBars` candles, on any interval. It buys against the trend, so it needs the trend filter off or on its "below" side, and is meant for a small probation profile.',
     ),
   // Read only under `entryTrigger: 'breakout'`. Capped so `lookback + 1` candles fit the hard window ceiling; a longer range could never fill and would suppress every entry.
   breakoutLookback: z
@@ -756,6 +785,8 @@ export const MomentumConfigSchema = z.object({
   obvLead: MomentumObvLeadSchema.optional(),
   // Read only under `entryTrigger: 'weekendGap'`. Optional so existing configs and golden replays are unchanged.
   weekendGap: MomentumWeekendGapSchema.optional(),
+  // Read only under `entryTrigger: 'deepDip'`, and by a held deep-dip position's legs. Optional so existing configs and golden replays are unchanged.
+  deepDip: MomentumDeepDipSchema.optional(),
   // Read only under `entryTrigger: 'trendQuality'`. Optional so existing configs and golden replays are unchanged.
   trendQuality: MomentumTrendQualitySchema.optional(),
   // Read only under `entryTrigger: 'maCluster'`. Optional so existing configs and golden replays are unchanged.
@@ -932,8 +963,8 @@ export const MomentumStateSchema = z.object({
     })
     .nullable()
     .default(null),
-  // Names the rule that opened the held position: `below-trend` selects that rule's ATR multiple, `weekend-gap` arms the Friday-close target and time stop. Null for the primary rule and while flat. Stamped by the entry tick, kept by the fill adopter's buy, cleared on a full exit. Additive with `.default(null)`, same no-version-bump reason as above.
-  entryLayer: z.enum(['below-trend', 'weekend-gap']).nullable().default(null),
+  // Names the rule that opened the held position: `below-trend` selects that rule's ATR multiple, `weekend-gap` and `deep-dip` arm that rule's target and time stop. Null for the primary rule and while flat. Stamped by the entry tick, kept by the fill adopter's buy, cleared on a full exit. Additive with `.default(null)`, same no-version-bump reason as above.
+  entryLayer: z.enum(['below-trend', 'weekend-gap', 'deep-dip']).nullable().default(null),
 });
 /** Mutable per-tick state the strategy writes back. Persisted by the executor; never read by other profiles or accounts. */
 export type MomentumState = z.infer<typeof MomentumStateSchema>;

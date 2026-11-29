@@ -3,6 +3,7 @@ import { ema, emaWithPrevious, sma } from '@app/indicators';
 import {
   clearPositionScopedFields,
   decOrNull,
+  exchangeBandReference,
   log,
   metric,
   protectiveStopBandAdjustment,
@@ -27,6 +28,7 @@ import { extensionMaxPercent, extensionPeriod } from './extension.js';
 import { trendMaType, trendPeriod } from './trend-filter.js';
 import { breakoutLevel, breakoutLookback } from './breakout.js';
 import { exhaustionReading, type ExhaustionReading } from './exhaustion.js';
+import { deepDipReading, deepDipSettings, deepDipTarget, type DeepDipReading } from './deep-dip.js';
 import { obvLeadReading, type ObvLeadReading } from './obv-lead.js';
 import { trendQualityReading, type TrendQualityReading } from './trend-quality.js';
 import {
@@ -379,6 +381,8 @@ const decide = (input: MomentumInput): MomentumOutput => {
       config.entryTrigger === 'trendQuality'
         ? trendQualityReading(candles, config.trendQuality)
         : null;
+    const deepDip =
+      config.entryTrigger === 'deepDip' ? deepDipReading(candles, config.deepDip) : null;
     const entrySignal =
       config.entryTrigger === 'trend'
         ? emas().fastNow.gt(emas().threshold)
@@ -399,7 +403,10 @@ const decide = (input: MomentumInput): MomentumOutput => {
                       new Decimal(market.currentPrice).lt(weekendGap.refClose)
                     : config.entryTrigger === 'trendQuality'
                       ? trendQuality?.fired === true
-                      : emas().crossUp;
+                      : config.entryTrigger === 'deepDip'
+                        ? // The live price, not the close: the dip is bought as it happens, and the level lapses when the next candle closes and the reading is recomputed.
+                          deepDip !== null && new Decimal(market.currentPrice).lte(deepDip.level)
+                        : emas().crossUp;
     // The below-trend layer's range, read only when that layer can act: the breakout or MA cluster trigger with the layer on.
     const belowTrend = config.belowTrendBreakout;
     const belowBreakout =
@@ -512,6 +519,7 @@ const decide = (input: MomentumInput): MomentumOutput => {
         obvLead,
         weekendGap,
         trendQuality,
+        deepDip,
         close: new Decimal(lastCandle.close),
         gate,
       },
@@ -521,7 +529,8 @@ const decide = (input: MomentumInput): MomentumOutput => {
   return evaluateExit(
     { ...scoped, config: configForEntryLayer(config, state.entryLayer) },
     state.entryPrice,
-    emas().crossDown,
+    // A deep dip is bought into a crash, which is where the fast average falls under the slow one, so the cross-down would sell the position before its bounce. Its own target, time stop and the trailing stop are its exits.
+    state.entryLayer === 'deep-dip' ? false : emas().crossDown,
     lastCandle,
     candles,
     forceSell,
@@ -544,6 +553,7 @@ const evaluateEntry = (
     obvLead: ObvLeadReading | null;
     weekendGap: WeekendGapReading | null;
     trendQuality: TrendQualityReading | null;
+    deepDip: DeepDipReading | null;
     close: Decimal;
     gate: TrendGate;
   },
@@ -616,6 +626,27 @@ const evaluateEntry = (
               : reading.refClose === null
                 ? 'weekend-gap-history'
                 : 'close-below-friday-close',
+      }),
+    ]);
+  }
+  if (!entrySignal && config.entryTrigger === 'deepDip') {
+    // Null means the window is too short to measure ATR; otherwise the live price has not yet fallen to the level.
+    const reading = signal.deepDip;
+    return hold(state, [
+      log('debug', 'momentum: flat, no deep dip', {
+        symbol: market.symbol,
+        dipLevel: reading?.level.toFixed() ?? null,
+        dropToDipPercent:
+          reading === null
+            ? null
+            : new Decimal(market.currentPrice)
+                .minus(reading.level)
+                .div(market.currentPrice)
+                .times(100)
+                .toFixed(2),
+        atr: reading?.atr.toFixed() ?? null,
+        trendGate: signal.gate,
+        waitingFor: reading === null ? 'deep-dip-history' : 'price-to-fall-to-dip-level',
       }),
     ]);
   }
@@ -774,8 +805,14 @@ const evaluateEntry = (
     protectiveStopBlocker: null,
     exitBlocker: null,
     nativeTrail: null,
-    // The weekendGap trigger has no layer of its own; its stamp arms the Friday target and time stop.
-    entryLayer: layer ?? (config.entryTrigger === 'weekendGap' ? 'weekend-gap' : null),
+    // The weekendGap and deepDip triggers have no layer of their own; their stamp arms the target and time stop.
+    entryLayer:
+      layer ??
+      (config.entryTrigger === 'weekendGap'
+        ? 'weekend-gap'
+        : config.entryTrigger === 'deepDip'
+          ? 'deep-dip'
+          : null),
   };
   return {
     nextState,
@@ -801,7 +838,9 @@ const evaluateEntry = (
                         ? 'momentum: entry on weekend gap below the Friday close'
                         : config.entryTrigger === 'trendQuality'
                           ? 'momentum: entry on a fresh straight rising trend'
-                          : 'momentum: entry on EMA cross-up',
+                          : config.entryTrigger === 'deepDip'
+                            ? 'momentum: entry on a deep dip under the last close'
+                            : 'momentum: entry on EMA cross-up',
         {
           symbol: market.symbol,
           price: market.currentPrice,
@@ -872,7 +911,14 @@ const evaluateExit = (
     profitHigh,
     candles,
     {
-      reference: market.currentPrice,
+      // The exchange bands against its recent average, which sits above the last trade in a fast fall.
+      reference: exchangeBandReference({
+        currentPrice: market.currentPrice,
+        minuteCandles: market.candlesByInterval['1m'] ?? [],
+        band: market.symbolInfo.filters.percentPriceBySide,
+        nowMs: () => input.clock.nowMs(),
+      }),
+      lastPrice: market.currentPrice,
       band: market.symbolInfo.filters.percentPriceBySide,
     },
     previousStop,
@@ -895,7 +941,19 @@ const evaluateExit = (
     lastCandle.closeTimeMs - entryCandleMs >=
       weekendGapSettings(config.weekendGap).maxHoldBars * 3_600_000;
 
-  if (forceSell || trailHit || gapFilled || timeStop || crossDown) {
+  // The deep dip legs run on any interval. The stamp names the rule that opened the position, so one another trigger opened or an adopted or wallet-reconciled one (the adapter clears entryLayer) gets neither the target nor the time limit, and a deep-dip position keeps both after the operator switches triggers.
+  const dipLegs = entryCandleMs !== null && state.entryLayer === 'deep-dip';
+  const dipTarget = dipLegs ? deepDipTarget(candles, entryCandleMs, entry, config.deepDip) : null;
+  const dipHit = dipTarget !== null && price.gte(dipTarget);
+  // The candle length is read off the window itself, so no interval lookup table is needed. Kept as a deadline so the held trace can print the same number the time stop tests.
+  const dipTimeStopAtMs = dipLegs
+    ? entryCandleMs +
+      deepDipSettings(config.deepDip).maxHoldBars *
+        (lastCandle.closeTimeMs - lastCandle.openTimeMs + 1)
+    : null;
+  const dipTimeStop = dipTimeStopAtMs !== null && lastCandle.closeTimeMs >= dipTimeStopAtMs;
+
+  if (forceSell || trailHit || gapFilled || dipHit || timeStop || dipTimeStop || crossDown) {
     if (state.heldQuantity === null) {
       // Long with no tracked quantity (entry price revived before the held-qty
       // reconciler ran). A trail / cross-down defers and self-heals: the signal
@@ -951,7 +1009,9 @@ const evaluateExit = (
           ? 'ema-cross'
           : gapFilled
             ? 'gap-filled'
-            : 'time-stop';
+            : dipHit
+              ? 'dip-target'
+              : 'time-stop';
     // A force-sell exit exists to carry out the operator's override, so it
     // carries the override's id: that stamp is the only thing that lets the
     // worker tie this order's real outcome back to the row the operator is
@@ -1083,6 +1143,17 @@ const evaluateExit = (
             log('debug', 'momentum: holding long', {
               symbol: market.symbol,
               highSinceEntry: newHigh,
+              // A deep-dip position sells at a target and a deadline that are derived, never stored, so the trace is the only place they can be read and checked against a real fill.
+              ...(dipLegs
+                ? {
+                    dipTarget: dipTarget?.toFixed() ?? null,
+                    riseToDipTargetPercent:
+                      dipTarget === null
+                        ? null
+                        : dipTarget.minus(price).div(price).times(100).toFixed(2),
+                    dipTimeStopAtMs,
+                  }
+                : {}),
             }),
           ]
         : [

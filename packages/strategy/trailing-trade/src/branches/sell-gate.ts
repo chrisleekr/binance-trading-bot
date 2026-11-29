@@ -1,4 +1,10 @@
-import { freeBalance, log, ownRestingSellBase, sizableBase } from '@app/strategy-core';
+import {
+  exchangeBandReference,
+  freeBalance,
+  log,
+  ownRestingSellBase,
+  sizableBase,
+} from '@app/strategy-core';
 import type { Candle, LogEntry, MarketSnapshot, TickInput } from '@app/strategy-core';
 import { Decimal } from '@app/money';
 import { atr } from '@app/indicators';
@@ -302,7 +308,13 @@ const runSellLadder = (
         stopPct: stopLoss,
         protectiveStop: input.config.sell.protectiveStop,
         bandContext: {
-          reference: input.market.currentPrice,
+          reference: exchangeBandReference({
+            currentPrice: input.market.currentPrice,
+            minuteCandles: input.market.candlesByInterval['1m'] ?? [],
+            band: input.market.symbolInfo.filters.percentPriceBySide,
+            nowMs: () => input.clock.nowMs(),
+          }),
+          lastPrice: input.market.currentPrice,
           band: input.market.symbolInfo.filters.percentPriceBySide,
         },
       });

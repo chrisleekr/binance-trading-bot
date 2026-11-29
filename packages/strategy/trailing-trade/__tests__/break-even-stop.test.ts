@@ -60,6 +60,7 @@ const input = (
       buy: {},
       candleInterval: '1h',
     },
+    clock: { nowMs: () => 0 },
     market: { symbol: 'BTCUSDT', currentPrice, candlesByInterval, symbolInfo: SYMBOL_INFO },
     openOrders: [],
     bundle: { technicals: {}, override: null },

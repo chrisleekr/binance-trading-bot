@@ -247,12 +247,46 @@ describe('maClusterReading with confirmBreak', () => {
 
   // One candle costs eight averages (four periods, on it and on the candle before); the confirmation pass would add eight more.
   it('judges the candle before only when this close is above the top', () => {
+    // Closes no other test uses: a window another test already read is answered from the memo with no averages at all.
     vi.mocked(sma).mockClear();
-    maClusterReading(series(['10', '10'], 200), on);
+    maClusterReading(series(['10', '9.98'], 200), on);
     expect(sma).toHaveBeenCalledTimes(8);
     vi.mocked(sma).mockClear();
-    maClusterReading(series(['10.05', '10.06'], 200), on);
+    maClusterReading(series(['10.05', '10.07'], 200), on);
     expect(sma).toHaveBeenCalledTimes(16);
+  });
+
+  // A flat symbol ticks about once a second on the same closed candles, so a repeat must cost no averages; a change to any input the reading uses must miss.
+  it('answers an equal window from the memo and recomputes when an input changes', () => {
+    const tail = ['10.05', '10.08'];
+    const a = maClusterReading(series(tail, 200), on);
+    vi.mocked(sma).mockClear();
+    expect(maClusterReading(series(tail, 200), on)).toBe(a);
+    expect(sma).not.toHaveBeenCalled();
+    expect(maClusterReading(series(['10.05', '10.09'], 200), on)).not.toBe(a);
+    expect(maClusterReading(series(tail, 200), { ...on, maxSpread: '0.02' })).not.toBe(a);
+    expect(maClusterReading(series(tail, 200), {})).not.toBe(a);
+    const wicked = series(tail, 200);
+    wicked[wicked.length - 1] = { ...wicked[wicked.length - 1]!, high: '10.5' };
+    expect(maClusterReading(wicked, { ...on, maxChoppiness: '50' })).not.toBe(
+      maClusterReading(series(tail, 200), { ...on, maxChoppiness: '50' }),
+    );
+  });
+
+  // Candles older than the window the trigger reads are not part of the key, so a longer history with the same tail must hit.
+  it('ignores candles older than the window it reads', () => {
+    const a = maClusterReading(series(['10.05', '10.11'], 200), on);
+    expect(maClusterReading([candle(-1, '55'), ...series(['10.05', '10.11'], 200)], on)).toBe(a);
+  });
+
+  // More symbols in rotation than the cache holds must still hit for a window touched since the oldest insert, which first-in-first-out eviction would drop.
+  it('evicts the least recently used reading, not the oldest inserted', () => {
+    const window = (seed: number) => series([String(11 + seed)], 201);
+    const first = maClusterReading(window(0), {});
+    for (let i = 1; i < 512; i++) maClusterReading(window(i), {});
+    expect(maClusterReading(window(0), {})).toBe(first);
+    maClusterReading(window(9999), {});
+    expect(maClusterReading(window(0), {})).toBe(first);
   });
 
   // The break candle failed maxSpread, so nothing was armed and holding above the top does not buy.

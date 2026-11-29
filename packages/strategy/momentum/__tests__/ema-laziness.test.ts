@@ -105,6 +105,7 @@ describe('EMA passes run only for a tick that reads them', () => {
     'impulse',
     'obvLead',
     'weekendGap',
+    'deepDip',
   ] as const)('a flat %s tick computes no EMA', (trigger) => {
     tickWith(trigger, initialMomentumState());
     expect(emaWithPrevious).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@ import {
   evaluateProtectiveStopArm as coreEvaluateProtectiveStopArm,
   findRestingProtectiveStop as coreFindRestingProtectiveStop,
   clampedStopDrift,
+  exchangeBandReference,
   parseFilters,
 } from '@app/strategy-core';
 import type {
@@ -100,7 +101,13 @@ const computeProtectiveStopLevel = (
     stopPct,
     protectiveStop,
     bandContext: {
-      reference: input.market.currentPrice,
+      reference: exchangeBandReference({
+        currentPrice: input.market.currentPrice,
+        minuteCandles: input.market.candlesByInterval['1m'] ?? [],
+        band: input.market.symbolInfo.filters.percentPriceBySide,
+        nowMs: () => input.clock.nowMs(),
+      }),
+      lastPrice: input.market.currentPrice,
       band: input.market.symbolInfo.filters.percentPriceBySide,
     },
   });

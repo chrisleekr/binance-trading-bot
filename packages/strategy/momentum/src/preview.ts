@@ -20,6 +20,7 @@ import type {
 
 import { breakoutLevel, breakoutLookback } from './breakout.js';
 import { exhaustionLevel } from './exhaustion.js';
+import { deepDipReading } from './deep-dip.js';
 import { impulseLevel } from './impulse.js';
 import { maClusterReading } from './ma-cluster.js';
 import { obvLeadNeed } from './obv-lead.js';
@@ -137,6 +138,11 @@ export const momentumPreviewLevels = (
     lastClose !== undefined
       ? new Decimal(lastClose)
       : null;
+  // Under the deep dip trigger the buy fires when the live price falls to the last close less `dropAtrMultiple` ATRs, so that level is the projected entry.
+  const deepDip =
+    config.entryTrigger === 'deepDip'
+      ? (deepDipReading(candles, config.deepDip)?.level ?? null)
+      : null;
   // Under the trend quality trigger the line leg asks the close to clear the fitted trend line, so that line's value is the projected entry; the R-squared and freshness legs cannot be projected, and the next close changes the fit, so it is an approximation.
   const trendQuality =
     config.entryTrigger === 'trendQuality' ? trendQualityLevel(candles, config.trendQuality) : null;
@@ -150,9 +156,16 @@ export const momentumPreviewLevels = (
       'obvLead',
       'weekendGap',
       'trendQuality',
+      'deepDip',
     ].includes(config.entryTrigger ?? '') &&
-    (breakout ?? impulse ?? cluster ?? exhaustion ?? obvLead ?? weekendGap ?? trendQuality) ===
-      null;
+    (breakout ??
+      impulse ??
+      cluster ??
+      exhaustion ??
+      obvLead ??
+      weekendGap ??
+      trendQuality ??
+      deepDip) === null;
   if (noEntryLevel && flat) return { sections: [] };
   const band =
     breakout ??
@@ -162,6 +175,7 @@ export const momentumPreviewLevels = (
     obvLead ??
     weekendGap ??
     trendQuality ??
+    deepDip ??
     slowEma.mul(new Decimal(1).plus(entryMargin(config)));
   const bandStr = band.toString();
 
@@ -251,7 +265,9 @@ const buildEntryRow = (
                 ? 'Last close'
                 : input.config.entryTrigger === 'trendQuality'
                   ? 'Trend line'
-                  : 'Entry band',
+                  : input.config.entryTrigger === 'deepDip'
+                    ? 'Dip level'
+                    : 'Entry band',
     tone: 'entry',
     price: bandStr,
     chartLine: true,
