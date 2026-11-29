@@ -477,7 +477,7 @@ export interface StopBandContext {
 /**
  * The reference price to hand {@link clampStopToExchangeFloor}: the larger of the last trade and the highest price traded inside the band's `avgPriceMins` window.
  *
- * Binance bands against the AVERAGE price of the last `avgPriceMins` minutes, and an average cannot exceed the highest price traded in that window. During a fast fall the average sits well above the last trade, so a floor measured from the last trade lands under the real one and the exchange refuses the stop. A dip-buying entry happens exactly there.
+ * Without its own reference price for the symbol, Binance bands against the AVERAGE price of the last `avgPriceMins` minutes, and an average cannot exceed the highest price traded in that window. The window high does not bound that separate reference price. During a fast fall the average sits well above the last trade, so a floor measured from the last trade lands under the real one and the exchange refuses the stop. A dip-buying entry happens exactly there.
  *
  * `currentPrice` unchanged on every ambiguity: no band, a band that is not an object, an unusable `avgPriceMins`, an unparseable `currentPrice`, or no candle inside the window. A candle whose `high` is not a positive finite number is skipped.
  *

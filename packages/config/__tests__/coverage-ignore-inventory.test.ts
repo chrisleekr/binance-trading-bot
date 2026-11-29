@@ -177,7 +177,7 @@ const REVIEWED_IDENTITY_DIGESTS: Record<string, string> = {
   'packages/strategy/core/src/replay.ts': '0bce841953ec4aed',
   'packages/strategy/rebalance/src/momentum.ts': '6061dccad62477d7',
   'packages/strategy/trailing-trade/src/schema.ts': '8e28e012d22cd80e',
-  'packages/strategy/trailing-trade/src/tick.ts': '786dda81c6084236',
+  'packages/strategy/trailing-trade/src/tick.ts': '62c2c766472ccced',
   'packages/strategy/trailing-trade/src/decisions.ts': 'e88f78482121a9ce',
   'packages/strategy/trailing-trade/src/branches/grid-buy.ts': '4266e92e6096e9ba',
   'packages/strategy/trailing-trade/src/branches/first-entry.ts': '328cc17494645065',
