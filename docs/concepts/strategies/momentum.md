@@ -4,7 +4,7 @@
 
 _The Momentum configuration form, as the profile's Strategy section renders it. Every field is documented in the table below. Seeded demo data, not a real account._
 
-Momentum buys when a chosen **entry trigger** fires and holds until a **stop** sells it. Only the `weekendGap` trigger has a sell target, the Friday close; every other trigger exits on a stop or a cross-down. It trades less often than Trailing Trade and can sit in cash for long stretches.
+Momentum buys when a chosen **entry trigger** fires and holds until a **stop** sells it. Only the `weekendGap` trigger (the Friday close) and the `deepDip` trigger (a set number of ATRs over the entry) have a sell target; every other trigger exits on a stop or a cross-down. It trades less often than Trailing Trade and can sit in cash for long stretches.
 
 Terms used on this page:
 
@@ -70,6 +70,7 @@ Until `ema.slow + 1` candles have closed, nothing runs, exits included, and a ma
 | `obvLead` | Buying volume reaches a new high while price is still under its own high. | Price follows the volume. | A small, separate profile. |
 | `weekendGap` | The Sunday 22:00 UTC candle closes well under Friday's 20:00 UTC close. | The weekend dip is recovered within about three days. | A small, separate profile, `1h` only. |
 | `trendQuality` | The recent closes sit on a straight rising line and a candle closes above it, as a new straight trend forms. | A trend that has just become clean keeps going. | A small, separate profile with a wide ATR trail. |
+| `deepDip` | The live price falls several ATRs under the last closed candle's close. | The sudden drop overshoots and price bounces within a couple of days. | A small probation profile with a wide ATR trail. |
 
 The research notes below each trigger come from 1h backtests, mostly 2025 to October 2026, with 2024 and 18-month windows as extra checks. They are not a promise of future results.
 
@@ -190,6 +191,22 @@ Works only with `candleInterval: 1h`; on any other interval it never buys. CME b
 
     On nine pre-chosen large caps it made money in every 2025 to October 2026 window, while buying on Sundays without the gap lost in every window. It lost in 2024. Run it small, on its own profile.
 
+### `deepDip`
+
+**ATR** is the average candle range over the last 14 candles. Works on any `candleInterval`. Each tick, while flat, the bot takes the close of the last closed candle and subtracts `deepDip.dropAtrMultiple` ATRs (default 4.5) to get the dip level. It buys at market the moment the live price is at or under that level. The level is recomputed from the newest closed candle, so it lapses when the next candle closes, and the usual one-entry-per-candle guard applies.
+
+- A position this trigger opened is sold at the entry price plus `deepDip.targetAtrMultiple` ATRs (default 4; exit reason `dip-target`), or after `deepDip.maxHoldBars` candles (default 48, two days on `1h`; exit reason `time-stop`), whichever comes first. The ATR is the one measured on the candle that signalled the buy. The loss side is the profile's own ATR trailing stop, so set one wide enough (the research used 6 ATRs). The EMA cross-down does not sell a deep-dip position: the crash it buys is where the fast EMA falls under the slow one, so that exit would sell before the bounce.
+- The target is recomputed from the candle window on every tick, so nothing extra is stored. A position another trigger opened, or one adopted from the wallet, gets neither the target nor the time limit, and a deep-dip position keeps both after you switch the profile to another trigger.
+- Changing `candleInterval` while a deep-dip position is held can lose the target exit: the target is found by the signal candle's close time, so it is gone when no candle in the new interval's window closes at that time. A switch from `1h` to `15m` can keep it, while the matching candle and the 100 before it stay in the window, with the ATR then measured on 15m candles. The trailing stop and the time limit still bound the position.
+- It buys falling prices, so the trend filter on its `above` side refuses most entries; the config check warns about that.
+- The trace logs `dipLevel`, `dropToDipPercent` (how far the live price must still fall to reach the level) and `atr`. `waitingFor` names what is missing: `deep-dip-history` (fewer than 15 closed candles) or `price-to-fall-to-dip-level`. While a deep-dip position is held, the trace logs `dipTarget` (the price it sells at), `riseToDipTargetPercent` (how far the live price must still rise to reach it) and `dipTimeStopAtMs` (the candle close time at which the time limit sells); `dipTarget` is `null` once the signal candle has left the window.
+- The window needs `maxHoldBars + 101` closed candles, so a held position can still measure the signal candle's ATR over the same 100 candles it saw at entry.
+- The preview shows the dip level as the entry level.
+
+??? note "Research"
+
+    In the 2025-26 1h research (ATR trail 6, target 4, 48 candles) on nine pre-chosen large caps and a second pre-chosen list of twelve it made money over the last 90 days, both six-month halves and 365 days, and beat 99-100% of random entries with the same exits. On the five majors it failed the last 90 days. Most trades win small and a stop-out loses about six ATRs, so run it small, on a probation profile.
+
 ### `trendQuality`
 
 **R-squared** is how closely the closes sit to a straight line: 1 is perfectly straight, 0 is no line at all. The fit is made on the natural log of the close, so a steady percentage climb counts as straight. Buys on a closed candle where all four hold:
@@ -259,12 +276,13 @@ flowchart LR
 
 ## Exit
 
-There is **no take-profit target**, except under the `weekendGap` trigger. A held position is sold when any of these fires:
+There is **no take-profit target**, except under the `weekendGap` and `deepDip` triggers. A held position is sold when any of these fires:
 
 - **Trailing stop** — price falls to the trailing level (see below).
-- **EMA cross-down** — the fast EMA crosses back below the slow EMA.
+- **EMA cross-down** — the fast EMA crosses back below the slow EMA. It does not sell a position a `deepDip` buy opened.
 - **Operator force-sell** — you sell manually from the dashboard.
 - **Weekend gap exits** — only under the `weekendGap` trigger: price reaches the Friday close (`gap-filled`), or the position has been held `weekendGap.maxHoldBars` candles (`time-stop`). See [`weekendGap`](#weekendgap).
+- **Deep dip exits** — only for a position a `deepDip` buy opened: price reaches the target (`dip-target`), or the position has been held `deepDip.maxHoldBars` candles (`time-stop`). See [`deepDip`](#deepdip).
 
 **Adopting coins you already hold.** Add the symbol with an average entry price, or set one later (symbol screen, Logs tab, **Show advanced**, **Set average entry price**; see [Tell the bot the entry price](../../operations/troubleshooting.md#tell-the-bot-the-entry-price-for-a-coin-you-already-hold)), and the bot takes over the coins in your wallet as a held position: the cost basis is the price you give and the quantity is what the wallet holds. The trailing level starts from the higher of that price and the latest closed candle, so a holding already in profit gets a stop just under today's price, and one already more than `trailingStopPct` below the price you give is sold on the next check. Setting a price on a position the bot already holds restarts its trailing level the same way. While coins sit in the wallet with no entry price, the bot does not buy more of that symbol (`held-without-basis`), because a second buy would double the exposure and leave the first coins with no stop.
 
@@ -313,7 +331,7 @@ Deferring means no order is sent, so there is no `-1013` rejection to report. Th
 Deferring is the default, not the only option. `protectiveStop.onBandBlock` picks between three, and each one costs something — there is no setting that gets a deep stop past the band for free.
 
 - **`notify`** (default) — the behaviour above. Nothing rests behind the position until the band lets the stop in, and you are told.
-- **`clamp`** — the stop is raised to the deepest trigger the band accepts, `reference × askMultiplierDown ÷ limitOffsetPercentage`, plus a 1% margin that keeps it clear of the exchange's own averaged reference. On a symbol whose `askMultiplierDown` is `0.9`, at the default `0.98` offset, that is about **7.2%** below the market. Be precise about what that does and does not buy. The clamped level is anchored to the **current market price**, not to the high-water mark your trail measures from, so it follows the market in both directions: it rises as the trade runs ahead, and a gradual pullback moves it back **down** rather than triggering it — down to your `trailingStopPct` level, which it never sinks below. Clamp is therefore not a tighter trailing exit; what it buys is a resting order that exists at all, where `notify` leaves none, catching a fall fast enough to cross it between ticks. While the exchange floor is what holds the stop up, `protectiveStop.minRearmDriftPct` is widened to 1% so that following the market does not rewrite the order on every tick. The clamp is applied where the trailing level itself is resolved, so the in-app exit moves up with the resting order — the two agree on where the stop is up to the 1% clamped drift band, and under `clamp` the resting order can sit above the in-process line until the next re-arm, so the exchange fires first.
+- **`clamp`** — the stop is raised to the deepest trigger the band accepts, `reference × askMultiplierDown ÷ limitOffsetPercentage`, plus a 1% margin. The `reference` is the higher of the last trade and the highest price of the last `avgPriceMins` minutes (read from the 1-minute candles), not the last trade alone: when Binance bands from the average price of those minutes, that average sits well above the last trade after a fast fall, and a floor measured from the last trade would land under Binance's and the order would be refused. The cost is that for up to those few minutes after a fast fall the clamped stop sits nearer the market than Binance strictly requires. Against that average the window high is a conservative bound, since an average cannot exceed it; it does not bound Binance's own reference price on a symbol that has one. When the floor it gives is at or above the last trade, the clamp cannot produce a below-market trigger and stands aside rather than place one that would sell on contact; Binance may then refuse the unchanged stop until its average catches down. On a symbol whose `askMultiplierDown` is `0.9`, at the default `0.98` offset, that is about **7.2%** below the market when the window high equals the last trade, and closer to the market when the high is above it. Be precise about what that does and does not buy. The config preview projects the clamp from the last trade (it has no 1-minute candles or clock), so for up to `avgPriceMins` minutes after a fast fall the live stop can differ from the previewed one, above it or, when the live clamp stands aside, below it. The clamped level is anchored to the recent window high, not to the high-water mark your trail measures from: it rises as the trade runs ahead, and a pullback moves it back **down** rather than triggering it, but only once that high ages out of the `avgPriceMins` window, not on every tick, and never below your `trailingStopPct` level. Clamp is therefore not a tighter trailing exit; what it buys is a resting order that exists at all, where `notify` leaves none, catching a fall fast enough to cross it between ticks. While the exchange floor is what holds the stop up, `protectiveStop.minRearmDriftPct` is widened to 1% so that following the market does not rewrite the order on every tick. The clamp is applied where the trailing level itself is resolved, so the in-app exit moves up with the resting order — the two agree on where the stop is up to the 1% clamped drift band, and under `clamp` the resting order can sit above the in-process line until the next re-arm, so the exchange fires first.
 - **`native-trail`** — only when the priced stop is actually refused, the bot rests a Binance-native trailing `STOP_LOSS` instead: quantity plus a `trailingDelta` in basis points reproducing your configured distance, with no trigger and no limit price of its own. Having no price is exactly why the band does not apply. Two consequences: it sells at **market** when it triggers, so you accept whatever the book pays rather than a limit you set, and Binance measures the distance from the highest price **it** has seen since the order was placed, not from your entry or from the bot's high-water mark. There is therefore no fixed trigger price for the app to show, which is why the preview row for a native trail names the distance instead of a level. If the symbol publishes no usable `TRAILING_DELTA` bounds, the arm falls back to the ordinary refusal rather than sending a delta the exchange would reject. A position worth less than the minimum at its limit price still reaches this escape. The priced stop is refused as unsellable, but the trail is judged at the market price rather than the limit leg, so when it clears the minimum there the trail is what rests. The refusal is only reported when nothing sends the position down the escape in the first place, which means a genuine band floor breach is still required.
 
 A band-escape trail re-arms through the ordinary drift path on any configured-distance change, tighter or wider, with no high-water guard. In primary `native-trail` mode, a tighter distance or an under-size correction re-arms only when the replacement cannot lower the effective trigger, while an over-size correction is unguarded. Every replacement restarts Binance's tracked high-water mark, which is why the primary-mode guard matters.
@@ -426,7 +444,7 @@ Per (profile, symbol), between ticks (`MomentumStateSchema`, schema version `1.0
 
 ## What it does not do
 
-- No take-profit target except under `weekendGap` (the Friday close and a time limit); every other exit is a stop or a cross-down. Confirmed in the code.
+- No take-profit target except under `weekendGap` (the Friday close and a time limit) and `deepDip` (an ATR target and a time limit); every other exit is a stop or a cross-down. Confirmed in the code.
 - No shorting or derivatives — spot long only.
 - No averaging down — one position per (profile, symbol), sized once on entry.
 - It can sit fully in cash for long stretches; that is expected, not a fault.

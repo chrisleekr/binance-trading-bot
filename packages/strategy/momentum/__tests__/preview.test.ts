@@ -186,6 +186,35 @@ describe('momentumPreviewLevels — flat state with a configured entry', () => {
     expect(row(on1h, 'entry')).toMatchObject({ price: '13', label: 'Last close' });
   });
 
+  // 15 closes rising by 1: every true range is 1, so ATR is 1 and the dip level is 24 less 4.5.
+  it('projects the last close less dropAtrMultiple ATRs under the deep dip trigger', () => {
+    const candles = mkCandles(Array.from({ length: 15 }, (_, i) => String(10 + i)));
+    const model = momentumPreviewLevels(
+      previewInput(cfg({ entryTrigger: 'deepDip' }), RICH_ACCOUNT_WIRE, candles),
+    );
+    expect(row(model, 'entry')).toMatchObject({
+      price: '19.5',
+      label: 'Dip level',
+      trigger: true,
+      triggerWhen: 'below',
+    });
+  });
+
+  it('shows no trigger on the dip level of a held deep dip position', () => {
+    const candles = mkCandles(Array.from({ length: 15 }, (_, i) => String(10 + i)));
+    const model = momentumPreviewLevels({
+      ...previewInput(cfg({ entryTrigger: 'deepDip' }), RICH_ACCOUNT_WIRE, candles),
+      state: held(),
+      entryPrice: '100',
+    } as never);
+    expect(row(model, 'entry')).not.toHaveProperty('trigger');
+  });
+
+  it('projects nothing under the deep dip trigger while the window is too short for ATR', () => {
+    const config = cfg({ entryTrigger: 'deepDip' });
+    expect(momentumPreviewLevels(previewInput(config, RICH_ACCOUNT_WIRE)).sections).toEqual([]);
+  });
+
   // A 16-candle rising step: every true range is 1, so ATR is 1 and the projected surge close is 25 + 2 = 27.
   it('projects the impulse level, the last close plus riseAtrMultiple ATRs, under the impulse trigger', () => {
     // volumeLookback 3 keeps the tick's need at 16 candles, so the window is long enough to judge.
@@ -563,7 +592,7 @@ describe('momentumPreviewLevels — defensive / branch coverage', () => {
   });
 
   // Each trigger's rule needs a longer window than the 4-candle default, so a held position keeps its stop rows and loses only the entry row.
-  it.each(['impulse', 'maCluster', 'exhaustion', 'obvLead', 'trendQuality'] as const)(
+  it.each(['impulse', 'maCluster', 'exhaustion', 'obvLead', 'trendQuality', 'deepDip'] as const)(
     'keeps the held stop rows and drops only the entry row under %s with a too-short window',
     (entryTrigger) => {
       const model = momentumPreviewLevels(

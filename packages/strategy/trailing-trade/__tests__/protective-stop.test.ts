@@ -67,6 +67,7 @@ interface BuildOpts {
   readonly signals?: readonly { interval: string; signal: Signal | null }[];
   readonly regime?: TTConfig['regime'];
   readonly dailyCloses?: readonly string[];
+  readonly minuteHigh?: string;
   readonly override?: TTBundle['override'];
 }
 
@@ -144,11 +145,25 @@ const buildInput = (o: BuildOpts = {}): TickInput<TTConfig, TTState, TTBundle> =
       // Above the 96 stop and below the 105 sell trigger: no terminal sell
       // fires, so only the protective stop can arm.
       currentPrice: o.currentPrice ?? '105.00',
-      candlesByInterval: (o.dailyCloses ? { '1d': dayCandles(o.dailyCloses) } : {}) as TickInput<
-        TTConfig,
-        TTState,
-        TTBundle
-      >['market']['candlesByInterval'],
+      candlesByInterval: {
+        ...(o.dailyCloses ? { '1d': dayCandles(o.dailyCloses) } : {}),
+        ...(o.minuteHigh
+          ? {
+              '1m': [
+                {
+                  openTimeMs: NOW_MS - 120_000,
+                  closeTimeMs: NOW_MS - 60_000,
+                  open: o.minuteHigh,
+                  high: o.minuteHigh,
+                  low: '100',
+                  close: '100',
+                  volume: '1',
+                  isClosed: true,
+                },
+              ],
+            }
+          : {}),
+      } as TickInput<TTConfig, TTState, TTBundle>['market']['candlesByInterval'],
       symbolInfo: {
         symbol: SYMBOL,
         baseAsset: 'BTC',
@@ -1300,6 +1315,23 @@ describe('protective stop — outside Binance’s PERCENT_PRICE_BY_SIDE band', (
     // is floored onto the tick grid AFTER the clamp, so this also proves that
     // rounding cannot drop it back under the floor.
     expect(new Decimal(params.price).gte(new Decimal('105').mul('0.95'))).toBe(true);
+  });
+
+  it('onBandBlock clamp floors against the recent 1m high, which the exchange average can sit at', () => {
+    // A last trade of 105 with a 106 high a minute ago: the exchange bands against its 5-minute average, so the floor is measured from 106 and not 105 (101.25 without it).
+    const out = trailingTrade.tick(
+      buildInput({
+        percentPriceBySide: BAND,
+        minuteHigh: '106',
+        protectiveStop: { enabled: true, limitOffsetPercentage: '0.995', onBandBlock: 'clamp' },
+        openOrders: [restingProtectiveStop({ stopPrice: '80.00' })],
+      }),
+    );
+    const replacement = out.decisions.find((d) => d.type === 'replace-order');
+    if (replacement === undefined || replacement.type !== 'replace-order') {
+      throw new Error('expected a protective-stop replacement');
+    }
+    expect((replacement.params as { stopPrice: string }).stopPrice).toBe('102.21');
   });
 
   it('onBandBlock clamp leaves a stop the band already accepts exactly where it is', () => {

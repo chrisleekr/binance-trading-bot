@@ -173,7 +173,39 @@ export const maClusterReading = (
   candles: readonly Candle[],
   raw: unknown,
 ): MaClusterReading | null => {
-  if (candles.length < maClusterNeed(raw)) return null;
+  const need = maClusterNeed(raw);
+  if (candles.length < need) return null;
+  // The tick runs about once a second per symbol on the same closed candles, and the averages plus the ATR ranking cost milliseconds of Decimal work. Every leg reads only the high, low and close of the last `need` candles, so the key holds every input and symbols cannot collide.
+  const key = `${maClusterConfirmBreak(raw)}|${maClusterMaxSpread(raw).toString()}|${maClusterMaxChoppiness(raw)?.toString() ?? ''}|${maClusterMaxAtrPercentile(raw)?.toString() ?? ''}|${candles
+    .slice(-need)
+    .map((c) => `${c.high},${c.low},${c.close}`)
+    .join(';')}`;
+  const hit = readingCache.get(key);
+  if (hit) {
+    // Re-insert so eviction drops the least recently used entry, not the oldest inserted.
+    readingCache.delete(key);
+    readingCache.set(key, hit);
+    return hit;
+  }
+  const reading = computeReading(candles, raw);
+  if (readingCache.size >= READING_CACHE_SIZE)
+    readingCache.delete(readingCache.keys().next().value!);
+  readingCache.set(key, reading);
+  return reading;
+};
+
+/** Bound on memoised readings. Each symbol holds one live entry, so this must exceed the symbols ticked in rotation or every entry is evicted before its next tick; a key is at most about 15 KB (496 candles), so the cap stays near 8 MB. */
+const READING_CACHE_SIZE = 512;
+const readingCache = new Map<string, MaClusterReading>();
+
+/**
+ * The reading computed from scratch; {@link maClusterReading} memoises it.
+ *
+ * @param candles - Closed candles, oldest first, ending with the candle being judged; the caller has checked the window length.
+ * @param raw - The unparsed `maCluster` config block.
+ * @returns The reading for the judged candle, after any confirmation.
+ */
+const computeReading = (candles: readonly Candle[], raw: unknown): MaClusterReading => {
   const now = breakReading(candles, raw);
   if (!maClusterConfirmBreak(raw)) return { ...now, unconfirmed: false };
   // The candle before was a qualifying break, so this one buys if it still closes above the top. Stateless, so a restart between the two candles changes nothing. Judging the candle before is a second full pass over the window on every tick, so it runs only once this close is above the top; at or under it no earlier break can buy.

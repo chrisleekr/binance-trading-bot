@@ -20,7 +20,7 @@ import {
   buildSellDecision,
 } from '../decisions.js';
 import type { TTBundle, TTConfig, TTState } from '../schema.js';
-import { resolveTTStopLevel, ttStopBandSettings } from '../stop-level.js';
+import { resolveTTStopLevel, ttBandContext, ttStopBandSettings } from '../stop-level.js';
 import { reclaimableOwnSellBase } from './sell-gate.js';
 import { safeDecimal } from './safe-decimal.js';
 
@@ -99,10 +99,7 @@ const computeProtectiveStopLevel = (
     avgEntry,
     stopPct,
     protectiveStop,
-    bandContext: {
-      reference: input.market.currentPrice,
-      band: input.market.symbolInfo.filters.percentPriceBySide,
-    },
+    bandContext: ttBandContext(input.market, () => input.clock.nowMs()),
   });
   const stop = roundToTick(rawStop, tick);
   const limit = roundToTick(stop.mul(offset), tick);

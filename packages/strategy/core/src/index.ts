@@ -113,6 +113,7 @@ export {
   clampStopToExchangeFloor,
   clampedStopDrift,
   evaluateProtectiveStopArm,
+  exchangeBandReference,
   findForeignRestingSell,
   findRestingProtectiveStop,
   nativeTrailingDelta,

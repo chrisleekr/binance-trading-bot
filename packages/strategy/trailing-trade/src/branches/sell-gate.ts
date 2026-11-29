@@ -13,7 +13,7 @@ import {
   resolveExitBlocker,
   type ExitCandidates,
 } from '../exit-blocker.js';
-import { resolveTTStopLevel } from '../stop-level.js';
+import { resolveTTStopLevel, ttBandContext } from '../stop-level.js';
 import { classifyRegime } from './regime.js';
 import { parseDecimal, safeDecimal } from './safe-decimal.js';
 
@@ -301,10 +301,7 @@ const runSellLadder = (
         avgEntry: lbp,
         stopPct: stopLoss,
         protectiveStop: input.config.sell.protectiveStop,
-        bandContext: {
-          reference: input.market.currentPrice,
-          band: input.market.symbolInfo.filters.percentPriceBySide,
-        },
+        bandContext: ttBandContext(input.market, () => input.clock.nowMs()),
       });
       if (price.lte(stopPrice)) {
         return sellEmissionOrSkip(
@@ -655,7 +652,7 @@ export const evaluateSellGate = (
       sellDisabled: false,
       openSellOrder: false,
       currentPrice: safeDecimal(input.market.currentPrice),
-      ...assessHeldDownsideExit(input.config, state, input.market),
+      ...assessHeldDownsideExit(input.config, state, input.market, () => input.clock.nowMs()),
     }),
   };
 };

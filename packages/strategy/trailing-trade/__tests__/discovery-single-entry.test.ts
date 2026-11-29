@@ -121,6 +121,7 @@ const makeInput = (
 ): TickInput<TTConfig, TTState, TTBundle> =>
   ({
     config,
+    clock: { nowMs: () => 0 },
     market: {
       symbol: 'BTCUSDT',
       currentPrice: opts?.currentPrice ?? '100',

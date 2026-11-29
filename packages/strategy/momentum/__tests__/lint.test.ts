@@ -41,6 +41,14 @@ describe('lintMomentumConfig', () => {
     expect(tf({ enabled: false })).toEqual([]);
   });
 
+  it('flags the deep dip trigger under a trend filter on its above side', () => {
+    const tf = (trendFilter: Record<string, unknown>) =>
+      codes(base({ entryTrigger: 'deepDip', trendFilter }));
+    expect(tf({ enabled: true })).toEqual(['deep-dip-trend-filter-above']);
+    expect(tf({ enabled: true, side: 'below' })).toEqual([]);
+    expect(tf({ enabled: false })).toEqual([]);
+  });
+
   it.each([
     ['a non-breakout trigger', { entryTrigger: 'cross' }],
     ['the trend filter off', { trendFilter: { enabled: false } }],

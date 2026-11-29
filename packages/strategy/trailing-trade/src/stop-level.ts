@@ -1,5 +1,5 @@
 import { Decimal, roundToTick } from '@app/money';
-import { clampStopToExchangeFloor, decOrNull } from '@app/strategy-core';
+import { clampStopToExchangeFloor, decOrNull, exchangeBandReference } from '@app/strategy-core';
 import type {
   MarketSnapshot,
   ProtectiveStopBandSettings,
@@ -46,6 +46,23 @@ export const ttStopLimitOffset = (
     ? limitOffset
     : new Decimal(1);
 };
+
+/**
+ * The band context every stop pricing site must share, so the arm, the sell gate and the exit-blocker price the stop off the same reference. After a fast fall the exchange bands against the average of the last `avgPriceMins` minutes, which sits above the last trade, so a site using the last trade alone prices a stop the arm never rests.
+ * @param market - The symbol snapshot supplying the last trade, the 1m candles and the percent-price band.
+ * @param nowMs - Reads the tick clock lazily, because a recorded replay frame may carry a clock with no callable `nowMs` and it is only needed when there are candles to window.
+ * @returns The band context with the raised reference and the last trade, ready for {@link resolveTTStopLevel}.
+ */
+export const ttBandContext = (market: MarketSnapshot, nowMs: () => number): StopBandContext => ({
+  reference: exchangeBandReference({
+    currentPrice: market.currentPrice,
+    minuteCandles: market.candlesByInterval['1m'] ?? [],
+    band: market.symbolInfo.filters.percentPriceBySide,
+    nowMs,
+  }),
+  lastPrice: market.currentPrice,
+  band: market.symbolInfo.filters.percentPriceBySide,
+});
 
 /** The loss-side stop level, and whether the exchange band raised it off the configured one. */
 export interface TTStopResolution {
@@ -100,6 +117,7 @@ export const resolveTTStopLevel = (params: {
     reference: bandContext.reference ?? '',
     band: bandContext.band,
     limitOffset,
+    lastPrice: bandContext.lastPrice,
   });
   return { stop: clamped.stop, floorClamped: clamped.clamped };
 };
@@ -110,12 +128,14 @@ export const resolveTTStopLevel = (params: {
  * @param config - The raw trailing-trade configuration containing the loss stop and protective-stop settings.
  * @param state - The current trailing-trade state containing the average entry price.
  * @param market - The symbol snapshot supplying the live price, percent-price band and price grid.
+ * @param nowMs - Reads the tick clock lazily, forwarded to {@link ttBandContext}.
  * @returns The grid-aligned stop-limit sell price, or null when the entry, stop percentage or tick size is not a positive valid decimal, or when the quantised price floors to zero.
  */
 export const ttStopSellPrice = (
   config: TTConfig,
   state: TTState,
   market: MarketSnapshot,
+  nowMs: () => number,
 ): Decimal | null => {
   const avgEntry = decOrNull(state.avgEntryPrice);
   const stopPct = decOrNull(config.sell.stopLossPercentage);
@@ -137,10 +157,7 @@ export const ttStopSellPrice = (
     avgEntry,
     stopPct,
     protectiveStop: config.sell.protectiveStop,
-    bandContext: {
-      reference: market.currentPrice,
-      band: market.symbolInfo.filters.percentPriceBySide,
-    },
+    bandContext: ttBandContext(market, nowMs),
   });
   const limitOffset = ttStopLimitOffset(config.sell.protectiveStop);
   const sellPrice = roundToTick(roundToTick(stop, tick).mul(limitOffset), tick);

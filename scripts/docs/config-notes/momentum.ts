@@ -216,6 +216,21 @@ export const momentumNotes: FieldNotes = {
     expect:
       'In the 1h research price tended to climb back to the Friday close within about three days, so 72 candles is the whole recovery window; a position still open then is sold at market.',
   },
+  'deepDip.dropAtrMultiple': {
+    when: 'Only with `entryTrigger: deepDip`. Raise it to buy only deeper drops, less often.',
+    expect:
+      'The 2025 to 2026 1h research used 4.5 ATRs. It made money on nine pre-chosen large caps and a second list of twelve, but failed the last 90 days on the five majors.',
+  },
+  'deepDip.targetAtrMultiple': {
+    when: 'Only with `entryTrigger: deepDip`. Lower it to take smaller wins sooner.',
+    expect:
+      'The research used 4 ATRs of the signal candle. Most trades win small, while a stop-out loses about six ATRs with a 6 ATR trail.',
+  },
+  'deepDip.maxHoldBars': {
+    when: 'Only with `entryTrigger: deepDip`. Shorten it to give up on a bounce that is not coming sooner.',
+    expect:
+      'Counted in candles of `candleInterval`, so 48 is two days on `1h`. A position still open then is sold at market.',
+  },
   'trendQuality.lookback': {
     when: 'Only with `entryTrigger: trendQuality`. Shorten it for more, shorter-lived trends; lengthen it for fewer, steadier ones.',
     expect:

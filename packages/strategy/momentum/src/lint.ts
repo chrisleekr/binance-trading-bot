@@ -35,6 +35,17 @@ export const lintMomentumConfig = (config: MomentumConfig): readonly ConfigDiagn
     });
   }
 
+  // Deep dip buys falling prices, so the above-side trend filter refuses most of its entries, same as exhaustion.
+  if (config.entryTrigger === 'deepDip' && tf?.enabled === true && tf.side !== 'below') {
+    out.push({
+      level: 'warn',
+      code: 'deep-dip-trend-filter-above',
+      message:
+        'The deep dip trigger buys falling prices, and the trend filter on its "above" side refuses most of them. Turn the trend filter off, or set its side to "below".',
+      path: ['trendFilter', 'enabled'],
+    });
+  }
+
   if (config.belowTrendBreakout?.enabled === true) {
     // Under breakout the layer fires only when the trend gate answers below-trend, which needs the filter on its above side. Under the MA cluster trigger it reads the line itself; no other trigger reads it.
     const inert =

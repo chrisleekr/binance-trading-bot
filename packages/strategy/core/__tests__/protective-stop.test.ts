@@ -4,9 +4,11 @@ import { Decimal } from '@app/money';
 import type {
   AccountSnapshot,
   Balance,
+  Candle,
   Decision,
   DesiredProtectiveStop,
   OpenOrder,
+  PercentPriceBySideFilter,
   ProtectiveStopArmParams,
   ProtectiveStopLevel,
   SizeFilters,
@@ -19,6 +21,7 @@ import {
   clampStopToExchangeFloor,
   clampedStopDrift,
   evaluateProtectiveStopArm,
+  exchangeBandReference,
   findForeignRestingSell,
   findRestingProtectiveStop,
   nativeTrailPreviewNote,
@@ -1479,6 +1482,7 @@ describe('clampStopToExchangeFloor', () => {
       reference?: string;
       band?: unknown;
       limitOffset?: Decimal;
+      lastPrice?: string | null;
     } = {},
   ): ReturnType<typeof clampStopToExchangeFloor> =>
     clampStopToExchangeFloor({
@@ -1488,6 +1492,26 @@ describe('clampStopToExchangeFloor', () => {
       limitOffset: new Decimal('0.98'),
       ...over,
     } as Parameters<typeof clampStopToExchangeFloor>[0]);
+
+  describe('lastPrice guard', () => {
+    const FLOOR = '8.1921306122448979592';
+
+    it('declines when the floor sits above the last trade', () => {
+      expect(clamp({ lastPrice: '8.0' })).toEqual({ stop: new Decimal('7.462'), clamped: false });
+    });
+
+    it('declines when the floor equals the last trade', () => {
+      expect(clamp({ lastPrice: FLOOR }).clamped).toBe(false);
+    });
+
+    it('clamps when the floor is just below the last trade', () => {
+      expect(clamp({ lastPrice: '8.1921306122448979593' }).clamped).toBe(true);
+    });
+
+    it.each([undefined, null, 'nope'])('keeps the old behaviour for lastPrice %s', (lastPrice) => {
+      expect(clamp({ lastPrice }).clamped).toBe(true);
+    });
+  });
 
   it('raises a stop below the floor to the lowest trigger the band accepts', () => {
     const out = clamp();
@@ -2056,5 +2080,85 @@ describe('nativeTrailPreviewNote', () => {
     const boundary = { stop: new Decimal('9.1'), limit: new Decimal('8.9996'), reference: '10' };
     expect(note({ ...boundary, tick: null })).not.toBeNull();
     expect(note({ ...boundary, tick: new Decimal('0.001') })).toBeNull();
+  });
+});
+
+describe('exchangeBandReference', () => {
+  const NOW = 1_000_000;
+  const band = { avgPriceMins: 5 } as unknown as PercentPriceBySideFilter;
+  const minute = (closeTimeMs: number, high: string): Candle => ({
+    openTimeMs: closeTimeMs - 60_000,
+    closeTimeMs,
+    open: high,
+    high,
+    low: '0.5',
+    close: '0.5',
+    volume: '1',
+    isClosed: true,
+  });
+  const ref = (over: Partial<Parameters<typeof exchangeBandReference>[0]> = {}): string =>
+    exchangeBandReference({
+      currentPrice: '0.780',
+      minuteCandles: [minute(NOW - 120_000, '0.828')],
+      band,
+      nowMs: () => NOW,
+      ...over,
+    });
+
+  it('returns the highest high inside the window when it exceeds the last trade', () => {
+    expect(
+      ref({ minuteCandles: [minute(NOW - 240_000, '0.81'), minute(NOW - 60_000, '0.828')] }),
+    ).toBe('0.828');
+  });
+
+  it('keeps the last trade when it is above every high', () => {
+    expect(ref({ currentPrice: '0.9' })).toBe('0.9');
+  });
+
+  it('counts a candle closing after the cutoff and ignores one closing exactly at it', () => {
+    expect(ref({ minuteCandles: [minute(NOW - 300_000 + 1, '0.828')] })).toBe('0.828');
+    expect(ref({ minuteCandles: [minute(NOW - 300_000, '0.828')] })).toBe('0.780');
+  });
+
+  it('ignores a higher candle outside the window', () => {
+    expect(
+      ref({ minuteCandles: [minute(NOW - 600_000, '0.95'), minute(NOW - 60_000, '0.81')] }),
+    ).toBe('0.81');
+  });
+
+  it('skips an unparseable or non-positive high', () => {
+    const bad = [
+      minute(NOW - 60_000, 'nope'),
+      minute(NOW - 60_000, '0'),
+      minute(NOW - 60_000, '-1'),
+    ];
+    expect(ref({ minuteCandles: [...bad, minute(NOW - 60_000, '0.81')] })).toBe('0.81');
+    expect(ref({ minuteCandles: bad })).toBe('0.780');
+  });
+
+  it('returns the last trade unchanged when there is no candle in the window', () => {
+    expect(ref({ minuteCandles: [] })).toBe('0.780');
+  });
+
+  it.each([
+    ['absent band', undefined],
+    ['null band', null],
+    ['band that is not an object', 'x'],
+    ['zero avgPriceMins', { avgPriceMins: 0 }],
+    ['negative avgPriceMins', { avgPriceMins: -5 }],
+    ['non-finite avgPriceMins', { avgPriceMins: Number.NaN }],
+    ['non-number avgPriceMins', { avgPriceMins: '5' }],
+  ])('returns the last trade unchanged for %s', (_label, badBand) => {
+    expect(ref({ band: badBand as unknown as PercentPriceBySideFilter })).toBe('0.780');
+  });
+
+  it('returns an unparseable last trade unchanged', () => {
+    expect(ref({ currentPrice: 'nope' })).toBe('nope');
+  });
+
+  it('never renders exponential notation', () => {
+    expect(
+      ref({ currentPrice: '0.0000001', minuteCandles: [minute(NOW - 60_000, '0.00000012')] }),
+    ).toBe('0.00000012');
   });
 });
