@@ -7,6 +7,9 @@ import { coerceDec, coerceInt } from './config-coerce.js';
 /** ATR period. Fixed at the 14 the research used, like the other triggers' periods: an untested knob is a way to overfit live. */
 export const DEEP_DIP_ATR_PERIOD = 14;
 
+/** Candles fed to ATR, ending at the measured candle: a fixed span makes the signal candle's ATR the same number at entry and on every later tick, and 100 leaves the Wilder seed weight near (13/14)^86, under 0.2%. */
+export const DEEP_DIP_ATR_SPAN = 100;
+
 /**
  * The deepDip block's leaves with the defaults the research selected. Live config is unparsed, so every leaf is coerced.
  *
@@ -29,19 +32,19 @@ export const deepDipSettings = (
 };
 
 /**
- * Candles a held position needs to recompute its signal candle's ATR: the hold limit, the ATR window, and a candle of slack for the first true range.
+ * Candles a held position needs to recompute its signal candle's ATR at the time stop: the hold limit, a full ATR span behind the signal candle, and the signal candle itself.
  *
  * @param raw - The unparsed `deepDip` config block.
  * @returns The window length the trigger needs.
  */
 export const deepDipNeed = (raw: unknown): number =>
-  deepDipSettings(raw).maxHoldBars + DEEP_DIP_ATR_PERIOD + 2;
+  deepDipSettings(raw).maxHoldBars + DEEP_DIP_ATR_SPAN + 1;
 
 /** What the trigger measured on the last closed candle. */
 export interface DeepDipReading {
   /** The last close less `dropAtrMultiple` ATRs: the live price must reach it to buy. */
   readonly level: Decimal;
-  /** ATR(14) over the window ending at the last closed candle. */
+  /** ATR(14) over the span ending at the last closed candle. */
   readonly atr: Decimal;
   /** Close of the last closed candle. */
   readonly close: Decimal;
@@ -57,7 +60,7 @@ export interface DeepDipReading {
 export const deepDipReading = (candles: readonly Candle[], raw: unknown): DeepDipReading | null => {
   if (candles.length < DEEP_DIP_ATR_PERIOD + 1) return null;
   const close = new Decimal(candles[candles.length - 1]!.close);
-  const range = atr(candles, DEEP_DIP_ATR_PERIOD);
+  const range = atr(candles.slice(-DEEP_DIP_ATR_SPAN), DEEP_DIP_ATR_PERIOD);
   return {
     level: close.minus(deepDipSettings(raw).dropAtrMultiple.times(range)),
     atr: range,
@@ -82,6 +85,9 @@ export const deepDipTarget = (
 ): Decimal | null => {
   const signalIndex = candles.findIndex((c) => c.closeTimeMs === lastEntryCandleMs);
   if (signalIndex < DEEP_DIP_ATR_PERIOD) return null;
-  const range = atr(candles.slice(0, signalIndex + 1), DEEP_DIP_ATR_PERIOD);
+  const range = atr(
+    candles.slice(0, signalIndex + 1).slice(-DEEP_DIP_ATR_SPAN),
+    DEEP_DIP_ATR_PERIOD,
+  );
   return entryPrice.plus(deepDipSettings(raw).targetAtrMultiple.times(range));
 };

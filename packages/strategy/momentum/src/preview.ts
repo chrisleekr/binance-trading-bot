@@ -200,6 +200,7 @@ export const momentumPreviewLevels = (
     // The clamp must run here too: the replay drift gate throws for any tick
     // where the emitted level cleared a preview row the projection left
     // unclamped, so skipping it is a hard failure, not a cosmetic mismatch.
+    // The preview has no 1m candles or clock, so the clamp projects from the last trade: up to `avgPriceMins` after a fast fall the live stop can sit above this one.
     { reference: input.currentPrice, band: input.filters?.percentPriceBySide },
     // A preview projects from config and candles alone; it never sees live open orders, so it cannot pin against a resting order's stop price.
     null,
@@ -211,7 +212,9 @@ export const momentumPreviewLevels = (
     input.state?.breakEvenArmed === true,
   ).stop;
 
-  const entryRows: PreviewRow[] = noEntryLevel ? [] : [buildEntryRow(input, bandStr, candles)];
+  const entryRows: PreviewRow[] = noEntryLevel
+    ? []
+    : [buildEntryRow(input, bandStr, candles, flat)];
   if (stopBase !== null) {
     entryRows.push({
       code: 'trail',
@@ -243,12 +246,9 @@ const buildEntryRow = (
   input: PreviewInput<MomentumConfig, MomentumState>,
   bandStr: string,
   candles: readonly Candle[],
+  flat: boolean,
 ): PreviewRow => {
-  // The entry band is where the fast EMA must cross, not a `currentPrice`
-  // threshold: the tick fires on `fastEMA > slowEMA*band` off closed candles,
-  // and enters at market. currentPrice need not be above the band when it fires
-  // (a post-close dip still crosses), so this row is a projection, never a
-  // drift-gate trigger. Marking it `trigger` would false-fail the replay gate.
+  // The EMA-style entry band is where a closed-candle signal must cross, not a `currentPrice` threshold: the tick enters at market and need not see currentPrice past the band when it fires (a post-close dip still crosses), so those rows are projections. Marking them `trigger` would false-fail the replay gate. deepDip is the exception: while flat it buys when the live price reaches its level, so that row is a real threshold.
   const base: PreviewRow = {
     code: 'entry',
     label:
@@ -271,6 +271,9 @@ const buildEntryRow = (
     tone: 'entry',
     price: bandStr,
     chartLine: true,
+    ...(input.config.entryTrigger === 'deepDip' && flat
+      ? { trigger: true as const, triggerWhen: 'below' as const }
+      : {}),
   };
   const account = reviveAccount(input.account);
   // The caller's already-closed window, passed down rather than recomputed, so the risk cap sizes this row off exactly the closed window the stop and guard rows are built from.

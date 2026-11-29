@@ -480,7 +480,7 @@ const sellGateBranch: BranchHandler = (ctx) => {
                   sellDisabled: false,
                   openSellOrder: false,
                   currentPrice: safeDecimal(market.currentPrice),
-                  ...assessHeldDownsideExit(config, state, market),
+                  ...assessHeldDownsideExit(config, state, market, () => ctx.input.clock.nowMs()),
                 }),
               },
               decisions: [
@@ -606,7 +606,7 @@ const sellGateBranch: BranchHandler = (ctx) => {
           sellDisabled: false,
           openSellOrder: false,
           currentPrice: safeDecimal(market.currentPrice),
-          ...assessHeldDownsideExit(config, state, market),
+          ...assessHeldDownsideExit(config, state, market, () => ctx.input.clock.nowMs()),
         });
       }
       /* v8 ignore stop -- reason: end of the unreachable emit|skip else arm above */
@@ -627,7 +627,7 @@ const sellGateBranch: BranchHandler = (ctx) => {
           sellDisabled: !config.sell.enabled,
           openSellOrder: scalars.hasOpenSell,
           currentPrice: safeDecimal(market.currentPrice),
-          ...assessHeldDownsideExit(config, state, market),
+          ...assessHeldDownsideExit(config, state, market, () => ctx.input.clock.nowMs()),
         }),
     };
   } else if (state.exitBlocker !== null) {

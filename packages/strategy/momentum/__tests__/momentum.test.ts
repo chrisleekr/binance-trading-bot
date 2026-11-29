@@ -5902,11 +5902,11 @@ describe('momentum.tick — deepDip trigger', () => {
       { targetAtrMultiple: '-1' },
       { maxHoldBars: 0 },
       { maxHoldBars: 1.5 },
-      { maxHoldBars: 984 },
+      { maxHoldBars: 899 },
     ])
       expect(MomentumConfigSchema.safeParse({ ...cfg(), deepDip: bad }).success).toBe(false);
     expect(
-      MomentumConfigSchema.safeParse({ ...cfg(), deepDip: { maxHoldBars: 983 } }).success,
+      MomentumConfigSchema.safeParse({ ...cfg(), deepDip: { maxHoldBars: 898 } }).success,
     ).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import type { Candle } from '@app/strategy-core';
 
 import {
   DEEP_DIP_ATR_PERIOD,
+  DEEP_DIP_ATR_SPAN,
   deepDipNeed,
   deepDipReading,
   deepDipSettings,
@@ -52,10 +53,11 @@ describe('deepDipSettings', () => {
 });
 
 describe('deepDipNeed', () => {
-  it('is the hold limit plus the ATR window and slack', () => {
+  it('is the hold limit plus the ATR span and the signal candle', () => {
     expect(DEEP_DIP_ATR_PERIOD).toBe(14);
-    expect(deepDipNeed(undefined)).toBe(64);
-    expect(deepDipNeed({ maxHoldBars: 10 })).toBe(26);
+    expect(DEEP_DIP_ATR_SPAN).toBe(100);
+    expect(deepDipNeed(undefined)).toBe(149);
+    expect(deepDipNeed({ maxHoldBars: 10 })).toBe(111);
   });
 });
 
@@ -90,6 +92,25 @@ describe('deepDipTarget', () => {
       { ...flat(1)[0]!, openTimeMs: 20 * HOUR, closeTimeMs: 21 * HOUR - 1, high: '200', low: '1' },
     ];
     expect(deepDipTarget(c, c[19]!.closeTimeMs, entry, undefined)?.toString()).toBe('99');
+  });
+
+  it('keeps the target identical while the window slides, once the signal candle has a full ATR span behind it', () => {
+    // Varying ranges so a different ATR seed point changes the Wilder value.
+    const wavy = (length: number): Candle[] =>
+      Array.from({ length }, (_, i) => ({
+        ...flat(1)[0]!,
+        openTimeMs: i * HOUR,
+        closeTimeMs: (i + 1) * HOUR - 1,
+        high: String(101 + (i % 7) * 3),
+        low: String(99 - (i % 5) * 2),
+      }));
+    const all = wavy(DEEP_DIP_ATR_SPAN + 40);
+    const signalMs = all[DEEP_DIP_ATR_SPAN + 9]!.closeTimeMs;
+    const target = (from: number, to: number) =>
+      deepDipTarget(all.slice(from, to), signalMs, entry, undefined)!.toString();
+    const base = target(0, DEEP_DIP_ATR_SPAN + 20);
+    expect(target(3, DEEP_DIP_ATR_SPAN + 25)).toBe(base);
+    expect(target(9, DEEP_DIP_ATR_SPAN + 40)).toBe(base);
   });
 
   it('is null when the signal candle has left the window', () => {

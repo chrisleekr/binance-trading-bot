@@ -192,7 +192,22 @@ describe('momentumPreviewLevels — flat state with a configured entry', () => {
     const model = momentumPreviewLevels(
       previewInput(cfg({ entryTrigger: 'deepDip' }), RICH_ACCOUNT_WIRE, candles),
     );
-    expect(row(model, 'entry')).toMatchObject({ price: '19.5', label: 'Dip level' });
+    expect(row(model, 'entry')).toMatchObject({
+      price: '19.5',
+      label: 'Dip level',
+      trigger: true,
+      triggerWhen: 'below',
+    });
+  });
+
+  it('shows no trigger on the dip level of a held deep dip position', () => {
+    const candles = mkCandles(Array.from({ length: 15 }, (_, i) => String(10 + i)));
+    const model = momentumPreviewLevels({
+      ...previewInput(cfg({ entryTrigger: 'deepDip' }), RICH_ACCOUNT_WIRE, candles),
+      state: held(),
+      entryPrice: '100',
+    } as never);
+    expect(row(model, 'entry')).not.toHaveProperty('trigger');
   });
 
   it('projects nothing under the deep dip trigger while the window is too short for ATR', () => {

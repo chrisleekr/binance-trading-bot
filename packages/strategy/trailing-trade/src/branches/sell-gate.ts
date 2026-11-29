@@ -1,10 +1,4 @@
-import {
-  exchangeBandReference,
-  freeBalance,
-  log,
-  ownRestingSellBase,
-  sizableBase,
-} from '@app/strategy-core';
+import { freeBalance, log, ownRestingSellBase, sizableBase } from '@app/strategy-core';
 import type { Candle, LogEntry, MarketSnapshot, TickInput } from '@app/strategy-core';
 import { Decimal } from '@app/money';
 import { atr } from '@app/indicators';
@@ -19,7 +13,7 @@ import {
   resolveExitBlocker,
   type ExitCandidates,
 } from '../exit-blocker.js';
-import { resolveTTStopLevel } from '../stop-level.js';
+import { resolveTTStopLevel, ttBandContext } from '../stop-level.js';
 import { classifyRegime } from './regime.js';
 import { parseDecimal, safeDecimal } from './safe-decimal.js';
 
@@ -307,16 +301,7 @@ const runSellLadder = (
         avgEntry: lbp,
         stopPct: stopLoss,
         protectiveStop: input.config.sell.protectiveStop,
-        bandContext: {
-          reference: exchangeBandReference({
-            currentPrice: input.market.currentPrice,
-            minuteCandles: input.market.candlesByInterval['1m'] ?? [],
-            band: input.market.symbolInfo.filters.percentPriceBySide,
-            nowMs: () => input.clock.nowMs(),
-          }),
-          lastPrice: input.market.currentPrice,
-          band: input.market.symbolInfo.filters.percentPriceBySide,
-        },
+        bandContext: ttBandContext(input.market, () => input.clock.nowMs()),
       });
       if (price.lte(stopPrice)) {
         return sellEmissionOrSkip(
@@ -667,7 +652,7 @@ export const evaluateSellGate = (
       sellDisabled: false,
       openSellOrder: false,
       currentPrice: safeDecimal(input.market.currentPrice),
-      ...assessHeldDownsideExit(input.config, state, input.market),
+      ...assessHeldDownsideExit(input.config, state, input.market, () => input.clock.nowMs()),
     }),
   };
 };

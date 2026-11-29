@@ -3,7 +3,6 @@ import {
   evaluateProtectiveStopArm as coreEvaluateProtectiveStopArm,
   findRestingProtectiveStop as coreFindRestingProtectiveStop,
   clampedStopDrift,
-  exchangeBandReference,
   parseFilters,
 } from '@app/strategy-core';
 import type {
@@ -21,7 +20,7 @@ import {
   buildSellDecision,
 } from '../decisions.js';
 import type { TTBundle, TTConfig, TTState } from '../schema.js';
-import { resolveTTStopLevel, ttStopBandSettings } from '../stop-level.js';
+import { resolveTTStopLevel, ttBandContext, ttStopBandSettings } from '../stop-level.js';
 import { reclaimableOwnSellBase } from './sell-gate.js';
 import { safeDecimal } from './safe-decimal.js';
 
@@ -100,16 +99,7 @@ const computeProtectiveStopLevel = (
     avgEntry,
     stopPct,
     protectiveStop,
-    bandContext: {
-      reference: exchangeBandReference({
-        currentPrice: input.market.currentPrice,
-        minuteCandles: input.market.candlesByInterval['1m'] ?? [],
-        band: input.market.symbolInfo.filters.percentPriceBySide,
-        nowMs: () => input.clock.nowMs(),
-      }),
-      lastPrice: input.market.currentPrice,
-      band: input.market.symbolInfo.filters.percentPriceBySide,
-    },
+    bandContext: ttBandContext(input.market, () => input.clock.nowMs()),
   });
   const stop = roundToTick(rawStop, tick);
   const limit = roundToTick(stop.mul(offset), tick);

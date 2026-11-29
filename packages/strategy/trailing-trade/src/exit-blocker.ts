@@ -154,18 +154,20 @@ export const assessDownsideExit = (
  * @param config - The raw trailing-trade configuration whose downside exits are enabled.
  * @param state - The current trailing-trade state carrying the tracked position and entry price.
  * @param market - The symbol snapshot supplying the live price, band and exchange filters.
+ * @param nowMs - Reads the tick clock lazily, forwarded to the stop pricing.
  * @returns The configured downside-exit answer and, when proven infeasible, the details for the blocker rung.
  */
 export const assessHeldDownsideExit = (
   config: TTConfig,
   state: TTState,
   market: MarketSnapshot,
+  nowMs: () => number,
 ): ReturnType<typeof assessDownsideExit> =>
   assessDownsideExit(
     config,
     state.discoveryEntry === true,
     state.heldQuantity === null ? null : safeDecimal(state.heldQuantity),
-    ttStopSellPrice(config, state, market),
+    ttStopSellPrice(config, state, market, nowMs),
     parseFilters(market.symbolInfo.filters),
   );
 

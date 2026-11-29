@@ -6,6 +6,7 @@ import {
 } from '@app/contracts';
 import { Decimal } from '@app/money';
 import { MAX_CANDLE_WINDOW } from '@app/strategy-core';
+import { DEEP_DIP_ATR_SPAN } from './deep-dip.js';
 import { ENTRY_SIZING_SKIPS } from './sizing.js';
 
 /**
@@ -597,8 +598,8 @@ const MomentumDeepDipSchema = z
       .number()
       .int()
       .positive()
-      // The held position re-reads its signal candle's ATR from the window, so the hold limit plus the ATR look-back must fit the hard window ceiling.
-      .max(MAX_CANDLE_WINDOW - 16)
+      // The held position re-reads its signal candle's ATR from the window, so the hold limit plus the fixed ATR span must fit the hard window ceiling.
+      .max(MAX_CANDLE_WINDOW - DEEP_DIP_ATR_SPAN - 1)
       .default(48)
       .describe(
         'How many candles to hold before selling regardless of price. 48 candles on a 1h interval is two days.',
