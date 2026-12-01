@@ -36,7 +36,9 @@ const DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const MAX_WIRE_EXPONENT = 308;
 
 // Matches a literal whose mantissa is zero, whatever its exponent: `0`, `0.00`, `0.0e5`.
-const ZERO_MANTISSA_RE = /^[+-]?(?:0+\.?0*|\.0+)(?:[eE][+-]?\d+)?$/;
+//
+// The fraction sits behind a mandatory point for the same reason as in `DECIMAL_RE`: spelled `0+\.?0*`, the two zero runs are adjacent, so a long zero run that then fails to match (`'0'.repeat(n) + '1e-9000000000000001'`, which passes `DECIMAL_RE` and clamps to zero) backtracks over every split point — measured 35ms at 8,000 zeros, 140ms at 16,000 and 533ms at 32,000. Nested, it accepts the identical language and rejects linearly.
+const ZERO_MANTISSA_RE = /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:[eE][+-]?\d+)?$/;
 
 // The wire predicate: decimal-shaped, finite, and inside the exponent bound. Deliberately NOT the predicate `decimalString` refines on — that helper produces a plain `string` for strategy configs, never a wire brand, and it accepts sub-double magnitudes on purpose so an operator's `1e-330` knob is judged on its Decimal value rather than on what a double can hold.
 //

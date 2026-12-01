@@ -133,6 +133,15 @@ describe('DecimalString / PositiveDecimalString', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
+  it('rejects a long zero run that underflows to zero in linear time', () => {
+    // A zero run followed by a nonzero digit and an exponent past `minE` passes the shape gate and clamps to an exact zero, so it reaches the zero-mantissa check. Spelled with adjacent zero runs, `0+\.?0*`, that check backtracked over every split point: 533ms at 32,000 zeros, quadrupling with each doubling. The bound is generous rather than tight so it is not flaky.
+    const hostile = '0'.repeat(200_000) + '1e-9000000000000001';
+    const started = Date.now();
+    expect(DecimalString.safeParse(hostile).success).toBe(false);
+    expect(PositiveDecimalString.safeParse(hostile).success).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
   it('rejects a base-prefixed literal before constructing a Decimal', () => {
     // decimal.js accepts hex/binary/octal and converts them with a quadratic `convertBase`: 4,000 hex digits measured 8.9ms, 8,000 35.7ms, 16,000 149.5ms. Doubling the input quadruples the work, so a one-megabyte body is minutes of blocked event loop from a single anonymous request. The decimal-shape gate runs first, which is what keeps the construction off the hot path entirely.
     bad(DecimalString, '0x1f');
