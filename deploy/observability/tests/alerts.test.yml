@@ -547,6 +547,10 @@ tests:
       - series: binance_api_weight{profileId="p1"}
         values: 300x3 4500 300x30
     alert_rule_test:
+      # While the spike is still inside the 90s window: pending, not firing. A hold shortened to 1m would fire here.
+      - eval_time: 2m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
       - eval_time: 3m
         alertname: BinanceWeightExhausted
         exp_alerts: []
