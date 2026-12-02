@@ -19,7 +19,7 @@
 # The reset cases cover the restart blind spot in the offset shape; see the arm they pin in
 # `alerts.yml`.
 #
-# BinanceWeightExhausted is a gauge, not a counter. Its cases pin the sampling shape of `max_over_time` against a per-minute sawtooth: repeated peaks page, one spike does not, and a held-high gauge does.
+# BinanceWeightExhausted is a gauge, not a counter. Its cases pin the sampling shape of `max_over_time` against the per-minute bucket sawtooth: repeated peaks page, one high minute does not, and a held-high gauge does.
 #
 # Lives in a subdirectory because `discover-prometheus-rules.sh` classifies every
 # top-level YAML under deploy/observability as a rules file.
@@ -526,7 +526,7 @@ tests:
       - eval_time: 45m
         alertname: SingleSignOnUnavailable
         exp_alerts: []
-  # BinanceWeightExhausted: a load that peaks every minute and resets between peaks must page. The first reading of each minute is low, so a bare-gauge rule restarts its 2m hold at every minute boundary and never fires here.
+  # BinanceWeightExhausted: a load that peaks every minute and resets between peaks must page. The first reading of each minute is low, so a bare-gauge rule restarts its hold at every minute boundary and never fires here.
   - interval: 15s
     input_series:
       - series: binance_api_weight{profileId="p1"}
@@ -579,5 +579,39 @@ tests:
         values: 4500x4 stale
     alert_rule_test:
       - eval_time: 2m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+  # One order response held for the rest of its minute bucket, then a fresh bucket reading low. The 90s range keeps it true for up to 150s, under the 3m hold, so it never pages. The first two shapes land the minute at different phases against evaluation.
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 4500x3 100x30
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 300x2 4500x3 0x30
+    alert_rule_test:
+      - eval_time: 2m30s
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 300x3 4500x3 0x30
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+      - eval_time: 3m30s
         alertname: BinanceWeightExhausted
         exp_alerts: []
