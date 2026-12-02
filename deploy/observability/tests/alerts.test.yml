@@ -576,9 +576,10 @@ tests:
   - interval: 15s
     input_series:
       - series: binance_api_weight{profileId="p1"}
-        values: 4500x4 stale
+        values: 4500x10 stale
     alert_rule_test:
-      - eval_time: 2m
+      # Pending 165s before teardown; without the presence gate the range would carry it past the 3m hold and page.
+      - eval_time: 3m
         alertname: BinanceWeightExhausted
         exp_alerts: []
   # One order response held for the rest of its minute bucket, then a fresh bucket reading low. The 90s range keeps it true for up to 150s, under the 3m hold, so it never pages. The first two shapes land the minute at different phases against evaluation.
