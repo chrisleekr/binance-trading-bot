@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.1](https://github.com/chrisleekr/binance-trading-bot/compare/v1.12.0...v1.12.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **contracts:** make the zero-mantissa check linear on long zero runs ([#842](https://github.com/chrisleekr/binance-trading-bot/issues/842)) ([10ae151](https://github.com/chrisleekr/binance-trading-bot/commit/10ae15125ab666a2724a87a2f33c3033b1a34d5c))
+* **worker:** align executor weight limit with the governor ceiling of 4800 ([#844](https://github.com/chrisleekr/binance-trading-bot/issues/844)) ([adad287](https://github.com/chrisleekr/binance-trading-bot/commit/adad2878c4e4303f9fab816a49964fda145547f2))
+
 ## [1.12.0](https://github.com/chrisleekr/binance-trading-bot/compare/v1.11.0...v1.12.0) (2026-11-29)
 
 
