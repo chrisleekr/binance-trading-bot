@@ -541,7 +541,7 @@ tests:
             exp_annotations:
               summary: 'Binance request weight > 4000/min'
               description: 'Trading load exceeds the Binance weight budget on profile p1. Reduce profile cadence or pause symbols.'
-  # One spike followed by lower ticks: the 90s range is shorter than the 2m hold, so it never pages.
+  # One spike followed by lower ticks: the 90s range is shorter than the 3m hold, so it never pages.
   - interval: 15s
     input_series:
       - series: binance_api_weight{profileId="p1"}
