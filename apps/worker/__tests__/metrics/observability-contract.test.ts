@@ -108,7 +108,9 @@ describe('the Binance weight rule comment', () => {
     // when the weight is exhausted and would send a RESOLVED notification in the
     // middle of the incident. A page that falsely reports recovery is worse than
     // one that sticks.
-    expect(expr.trim()).toBe('expr: max_over_time(binance_api_weight[90s]) > 4000');
+    expect(expr.trim()).toBe(
+      'expr: max_over_time(binance_api_weight[90s]) > 4000 and binance_api_weight',
+    );
   });
 });
 

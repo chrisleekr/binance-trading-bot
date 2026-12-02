@@ -568,3 +568,12 @@ tests:
             exp_annotations:
               summary: 'Binance request weight > 4000/min'
               description: 'Trading load exceeds the Binance weight budget on profile p1. Reduce profile cadence or pause symbols.'
+  # A profile disabled while its high reading is pending: teardown retires the series (a stale marker), and the alert must not fire on samples the 90s range still holds from before teardown.
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 4500x4 stale
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []

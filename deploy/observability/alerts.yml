@@ -60,7 +60,10 @@ groups:
         # carries a peak across that reset, and being shorter than the 2m
         # hold it does not let one spike page once later ticks read lower. A
         # gauge held high because no tick overwrites it still pages; see the
-        # stale-child paragraph below.
+        # stale-child paragraph below. The range still returns samples for 90s
+        # after teardown retires a series, so the `and binance_api_weight`
+        # instant selector, which drops a stale series at once, keeps a
+        # disabled profile from paging on readings taken before it stopped.
         #
         # Deliberately unaggregated. The header reports weight for the whole
         # API key, so every profile under one account samples the SAME
@@ -95,7 +98,7 @@ groups:
         # itself on the mitigation rather than on the condition reports a
         # recovery that has not happened. A page that lingers after a correct
         # mitigation is the cheaper failure.
-        expr: max_over_time(binance_api_weight[90s]) > 4000
+        expr: max_over_time(binance_api_weight[90s]) > 4000 and binance_api_weight
         for: 2m
         labels:
           severity: critical
