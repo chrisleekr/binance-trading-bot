@@ -56,7 +56,11 @@ vi.mock('@app/db', async (importOriginal) => {
 const { createBinanceRestSpy } = vi.hoisted(() => ({
   createBinanceRestSpy: vi.fn().mockReturnValue({ __mock: 'rest' }),
 }));
-vi.mock('@app/binance', () => ({ createBinanceRest: createBinanceRestSpy }));
+// Partial, so the default weight limit below is read from the real package rather than from a value this file made up.
+vi.mock('@app/binance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@app/binance')>()),
+  createBinanceRest: createBinanceRestSpy,
+}));
 
 const { buildProfileBindings, buildProfileBindingsFromScope, DEFAULT_BINANCE_WEIGHT_LIMIT_1M } =
   await import('../../src/profile-bindings/index.js');
@@ -154,6 +158,13 @@ describe('buildProfileBindings — null branches', () => {
     await expect(buildProfileBindings({ db }, userId, accountId, profileId)).rejects.toThrow(
       'pg pool exhausted',
     );
+  });
+});
+
+describe('DEFAULT_BINANCE_WEIGHT_LIMIT_1M', () => {
+  // Binance publishes 6000 request weight a minute. A limit of 1200 refuses a protective stop at 1223 used weight and leaves a held position unprotected, so the figure is pinned rather than left to follow whatever the import resolves to.
+  it('refuses orders at the weight governor ceiling of 4800, not below it', () => {
+    expect(DEFAULT_BINANCE_WEIGHT_LIMIT_1M).toBe(4800);
   });
 });
 

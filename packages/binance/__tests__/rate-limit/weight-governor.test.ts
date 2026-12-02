@@ -5,7 +5,11 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createWeightGovernor } from '../../src/rate-limit/weight-governor.js';
+import {
+  BINANCE_SPOT_WEIGHT_CEILING_1M,
+  BINANCE_SPOT_WEIGHT_LIMIT_1M,
+  createWeightGovernor,
+} from '../../src/rate-limit/weight-governor.js';
 
 const fakeClock = (start = 1_000_000_000_000): { nowMs(): number; advance(ms: number): void } => {
   let now = start;
@@ -36,6 +40,14 @@ describe('createWeightGovernor', () => {
 
     it('defaults to floor(1200 * 0.8) = 960 with no options', () => {
       expect(createWeightGovernor().ceiling()).toBe(960);
+    });
+
+    // The executor's order throttle refuses at the exported ceiling. If it drifted from what a governor on the published limit really admits against, orders would be refused for weight the governor still grants, or admitted past it.
+    it('exports the ceiling a governor on the published spot limit admits against', () => {
+      expect(BINANCE_SPOT_WEIGHT_LIMIT_1M).toBe(6000);
+      expect(createWeightGovernor({ budget: BINANCE_SPOT_WEIGHT_LIMIT_1M }).ceiling()).toBe(
+        BINANCE_SPOT_WEIGHT_CEILING_1M,
+      );
     });
   });
 

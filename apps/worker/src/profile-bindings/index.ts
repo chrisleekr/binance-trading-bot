@@ -5,6 +5,7 @@
 // shared by every profile under the account), so they are resolved by accountId.
 
 import type { AccountId, ProfileId, UserId } from '@app/contracts';
+import { BINANCE_SPOT_WEIGHT_CEILING_1M } from '@app/binance';
 import type { BinanceMode, OrderRateGovernor } from '@app/binance';
 import {
   accountRepoFromScope,
@@ -24,14 +25,8 @@ import { buildBinanceClient } from './binance-client.js';
 import { buildPersistence } from './persistence.js';
 import type { ProfileResolved } from './resolved-config.js';
 
-/**
- * Per-account spot weight ceiling. Binance documents 1200 weight/minute on
- * the spot API for IP+UID-keyed callers; the executor uses this as the
- * throttle threshold. Externalised so a future env override can land
- * without touching every caller, but in v1.0 the constant matches what
- * `packages/strategy/core` already assumes.
- */
-export const DEFAULT_BINANCE_WEIGHT_LIMIT_1M = 1200;
+/** The used request weight at which the executor refuses a new order. Equal to the weight governor's soft ceiling, because a lower figure refuses orders, protective stops included, that the governor would still admit. */
+export const DEFAULT_BINANCE_WEIGHT_LIMIT_1M: number = BINANCE_SPOT_WEIGHT_CEILING_1M;
 
 /**
  * Dependencies needed to produce a bindings closure. `db` is the typed

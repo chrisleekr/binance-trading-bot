@@ -46,8 +46,8 @@ services:
       options: { max-size: 100m, max-file: '5' }
 
   redis:
-    # Pinned: redis:8.10.3-alpine @ 2026-11-11
-    image: redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    # Pinned: redis:8.12.0-alpine @ 2026-12-01
+    image: redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     restart: unless-stopped
     command:
       - 'sh'

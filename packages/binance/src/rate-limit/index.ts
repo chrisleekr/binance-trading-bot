@@ -1,4 +1,6 @@
 export {
+  BINANCE_SPOT_WEIGHT_CEILING_1M,
+  BINANCE_SPOT_WEIGHT_LIMIT_1M,
   createWeightGovernor,
   type WeightGovernor,
   type WeightGovernorOptions,

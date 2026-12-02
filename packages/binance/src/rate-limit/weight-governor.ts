@@ -73,6 +73,14 @@ export const WINDOW_MS = 60_000;
 
 const DEFAULT_BUDGET = 1200;
 const DEFAULT_UTILISATION = 0.8;
+
+/** Binance's published spot REQUEST_WEIGHT limit per IP per minute, the `rateLimits` row of `GET /api/v3/exchangeInfo`. One constant so the governor budget and the executor's order throttle cannot disagree about it. */
+export const BINANCE_SPOT_WEIGHT_LIMIT_1M = 6000;
+
+/** The share of that limit the bot lets itself spend: the soft ceiling a governor built on the published limit admits against. The executor refuses new orders at the same figure, so an order is never refused for weight the governor would still admit. */
+export const BINANCE_SPOT_WEIGHT_CEILING_1M: number = Math.floor(
+  BINANCE_SPOT_WEIGHT_LIMIT_1M * DEFAULT_UTILISATION,
+);
 // Band off by default; the production governor opts in (see WeightGovernorOptions).
 const DEFAULT_ORDER_RESERVE = 0;
 
