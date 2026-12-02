@@ -19,6 +19,8 @@
 # The reset cases cover the restart blind spot in the offset shape; see the arm they pin in
 # `alerts.yml`.
 #
+# BinanceWeightExhausted is a gauge, not a counter. Its cases pin the sampling shape of `max_over_time` against a per-minute sawtooth: repeated peaks page, one spike does not, and a held-high gauge does.
+#
 # Lives in a subdirectory because `discover-prometheus-rules.sh` classifies every
 # top-level YAML under deploy/observability as a rules file.
 #
@@ -524,3 +526,45 @@ tests:
       - eval_time: 45m
         alertname: SingleSignOnUnavailable
         exp_alerts: []
+  # BinanceWeightExhausted: a load that peaks every minute and resets between peaks must page. The first reading of each minute is low, so a bare-gauge rule restarts its 2m hold at every minute boundary and never fires here.
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500 300 2000 3500 4500
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BinanceWeightExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              profileId: p1
+            exp_annotations:
+              summary: 'Binance request weight > 4000/min'
+              description: 'Trading load exceeds the Binance weight budget on profile p1. Reduce profile cadence or pause symbols.'
+  # One spike followed by lower ticks: the 90s range is shorter than the 2m hold, so it never pages.
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 300x3 4500 300x30
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: BinanceWeightExhausted
+        exp_alerts: []
+  # A gauge held high because no tick overwrites it (all symbols paused) pages. This is the documented stale-child route, pinned so a change to it is deliberate.
+  - interval: 15s
+    input_series:
+      - series: binance_api_weight{profileId="p1"}
+        values: 4500x20
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: BinanceWeightExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              profileId: p1
+            exp_annotations:
+              summary: 'Binance request weight > 4000/min'
+              description: 'Trading load exceeds the Binance weight budget on profile p1. Reduce profile cadence or pause symbols.'

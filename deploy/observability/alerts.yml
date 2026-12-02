@@ -58,7 +58,9 @@ groups:
         # after a reset is low and a bare gauge restarts `for: 2m` every
         # minute, so a load that peaks every minute never pages. The 90s max
         # carries a peak across that reset, and being shorter than the 2m
-        # hold it still cannot let one spike satisfy the window.
+        # hold it does not let one spike page once later ticks read lower. A
+        # gauge held high because no tick overwrites it still pages; see the
+        # stale-child paragraph below.
         #
         # Deliberately unaggregated. The header reports weight for the whole
         # API key, so every profile under one account samples the SAME
