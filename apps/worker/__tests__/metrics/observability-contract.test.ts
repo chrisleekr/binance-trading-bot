@@ -100,7 +100,7 @@ describe('the Binance weight rule comment', () => {
     expect(block).toContain('forget');
   });
 
-  it('still evaluates the bare weight gauge, with no activity series ANDed in', () => {
+  it('evaluates the weight gauge alone, with no activity series ANDed in', () => {
     const block = ruleBlock(alerts(), 'BinanceWeightExhausted');
     const expr = block.split('\n').find((line) => line.trimStart().startsWith('expr:')) ?? '';
 
@@ -108,7 +108,7 @@ describe('the Binance weight rule comment', () => {
     // when the weight is exhausted and would send a RESOLVED notification in the
     // middle of the incident. A page that falsely reports recovery is worse than
     // one that sticks.
-    expect(expr.trim()).toBe('expr: binance_api_weight > 4000');
+    expect(expr.trim()).toBe('expr: max_over_time(binance_api_weight[90s]) > 4000');
   });
 });
 

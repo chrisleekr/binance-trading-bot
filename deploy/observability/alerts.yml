@@ -53,9 +53,12 @@ groups:
         # as `binance_api_weight` (gauge, labelled by profileId). Binance
         # limits spot REQUEST_WEIGHT to 6000 a minute and the executor refuses
         # new orders at 4800; 4000 alerts before either so the operator can
-        # intervene first. The bare metric (rather than
-        # `max_over_time`) lets `for: 2m` measure sustained pressure instead
-        # of letting one spike satisfy the window.
+        # intervene first. Binance does not document whether the 1m window
+        # is fixed or rolling. If it resets each minute, the first reading
+        # after a reset is low and a bare gauge restarts `for: 2m` every
+        # minute, so a load that peaks every minute never pages. The 90s max
+        # carries a peak across that reset, and being shorter than the 2m
+        # hold it still cannot let one spike satisfy the window.
         #
         # Deliberately unaggregated. The header reports weight for the whole
         # API key, so every profile under one account samples the SAME
@@ -90,7 +93,7 @@ groups:
         # itself on the mitigation rather than on the condition reports a
         # recovery that has not happened. A page that lingers after a correct
         # mitigation is the cheaper failure.
-        expr: binance_api_weight > 4000
+        expr: max_over_time(binance_api_weight[90s]) > 4000
         for: 2m
         labels:
           severity: critical
