@@ -49,12 +49,26 @@ groups:
           description: 'No /metrics scrape from job=worker for 2 minutes. v1.0 is single-replica, so trading is halted until the worker recovers.'
 
       - alert: BinanceWeightExhausted
-        # The tick handler records the X-MBX-USED-WEIGHT-1M response header
-        # as `binance_api_weight` (gauge, labelled by profileId). Binance
-        # bans on >1200; 1000 is the safe ceiling we want to alert on so the
-        # operator can intervene before a ban. The bare metric (rather than
-        # `max_over_time`) lets `for: 2m` measure sustained pressure instead
-        # of letting one spike satisfy the window.
+        # Each tick exports `binance_api_weight` (gauge, labelled by
+        # profileId) from the current wall-clock-minute Redis bucket, which
+        # only order, replace and cancel responses write with Binance's
+        # X-MBX-USED-WEIGHT-1M header. Cron bulk reads do not move it unless
+        # an order follows in the same minute. Binance limits spot
+        # REQUEST_WEIGHT to 6000 a minute and the executor refuses new orders
+        # at 4800; 4000 alerts before either so the operator can intervene.
+        #
+        # The bucket resets every minute: a fresh minute reads 0 until its
+        # first order, so the gauge is a sawtooth and a bare-gauge rule would
+        # restart its hold every minute and never page. The 90s max carries a
+        # peak across that reset. One order response is held for the rest of
+        # its minute (up to 60s), and the 90s range extends it to at most
+        # 150s, so the 3m hold is what keeps a single high minute from
+        # paging; only peaks in consecutive minutes do. A gauge held high
+        # because no tick overwrites it still pages; see the stale-child
+        # paragraph below. The range still returns samples for 90s after
+        # teardown retires a series, so the `and binance_api_weight` instant
+        # selector, which drops a stale series at once, keeps a disabled
+        # profile from paging on readings taken before it stopped.
         #
         # Deliberately unaggregated. The header reports weight for the whole
         # API key, so every profile under one account samples the SAME
@@ -89,12 +103,12 @@ groups:
         # itself on the mitigation rather than on the condition reports a
         # recovery that has not happened. A page that lingers after a correct
         # mitigation is the cheaper failure.
-        expr: binance_api_weight > 1000
-        for: 2m
+        expr: max_over_time(binance_api_weight[90s]) > 4000 and binance_api_weight
+        for: 3m
         labels:
           severity: critical
         annotations:
-          summary: 'Binance request weight > 1000/min'
+          summary: 'Binance request weight > 4000/min'
           description: 'Trading load exceeds the Binance weight budget on profile {{ $labels.profileId }}. Reduce profile cadence or pause symbols.'
 
       - alert: AuditDrainerBacklog

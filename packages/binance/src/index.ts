@@ -55,6 +55,8 @@ export {
 export { resolveBinanceEndpoints, type BinanceEndpointSet } from './endpoints.js';
 
 export {
+  BINANCE_SPOT_WEIGHT_CEILING_1M,
+  BINANCE_SPOT_WEIGHT_LIMIT_1M,
   createOrderRateGovernor,
   createRedisWeightGovernor,
   createWeightGovernor,

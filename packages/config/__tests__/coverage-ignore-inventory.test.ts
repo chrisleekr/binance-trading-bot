@@ -165,7 +165,7 @@ const REVIEWED_IDENTITY_DIGESTS: Record<string, string> = {
   'packages/binance/src/public-klines.ts': '98d9f9ce763a512b',
   'packages/binance/src/rate-limit/order-governor.ts': 'f171fcf59bdcd4ef',
   'packages/binance/src/rate-limit/redis-weight-governor.ts': '80050d886ff3f55c',
-  'packages/binance/src/rate-limit/weight-governor.ts': '4e4c7987ba8df2db',
+  'packages/binance/src/rate-limit/weight-governor.ts': 'cd7011c0b5db0053',
   'packages/indicators/src/rating/hull-ma.ts': 'e1ca5bb677b11575',
   'packages/indicators/src/rating/ultimate-osc.ts': 'c95f2aa4f5d8a0b0',
   'packages/indicators/src/rating/adapter.ts': '37c984f905aaf5d8',

@@ -12,6 +12,7 @@ import type { Redis } from 'ioredis';
 
 import {
   BINANCE_HOSTS,
+  BINANCE_SPOT_WEIGHT_LIMIT_1M,
   BINANCE_WS_HOSTS,
   createKlineFetcher,
   createRedisWeightGovernor,
@@ -52,7 +53,7 @@ export const buildMarketData = ({ env, redis, logger }: MarketDataDeps): MarketD
   // against the full ceiling, bulk reads against ceiling - 8. On Redis-down the
   // governor fails open for orders (local backstop) and closed for bulk reads.
   const weightGovernor = createRedisWeightGovernor({
-    budget: 6000,
+    budget: BINANCE_SPOT_WEIGHT_LIMIT_1M,
     orderReserve: 8,
     redis,
     logger,
