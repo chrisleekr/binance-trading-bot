@@ -17,12 +17,13 @@ const en: Readonly<Record<string, string>> = {
   'common.cancel': 'Cancel',
   'common.loading': 'Loading…',
   'demo.advisor_unavailable':
-    'Asking the AI for config ideas is turned off in the live demo — each request spends the operator\u2019s own AI credit. Suggestions already saved to a run stay readable below.',
+    'Asking the AI for config ideas is turned off in the demo. Suggestions already saved to a run stay readable below.',
   'demo.banner': 'Live demo · testnet · resets nightly',
-  'demo.investigate_unavailable':
-    'Investigations are turned off in the live demo — they run against the operator\u2019s own engine.',
+  'demo.banner_browser': 'Read-only demo · live prices',
+  'demo.banner_browser_snapshot': 'Read-only demo · prices from {date}',
+  'demo.investigate_unavailable': 'Investigations are turned off in the demo.',
   'demo.reconcile_fees_unavailable':
-    'Fee reconciliation is turned off in the live demo — it pulls trade history from the operator\u2019s own Binance account.',
+    'Fee reconciliation is turned off in the demo, because it reads trade history from a real Binance account.',
   'nav.home': 'Home',
   'nav.profiles': 'Profiles',
   'nav.account': 'Account',

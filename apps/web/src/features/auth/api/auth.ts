@@ -25,13 +25,23 @@ export const useDemoMode = (): boolean => {
   return data?.demoMode ?? false;
 };
 
-// The branching contract for the root loader. Pulled out of the route module
-// so it can be unit-tested without spinning a TanStack Router instance.
+/** Pages that exist only to sign in, set up the operator, or approve an agent. A demo refuses every one of those calls, so each page could only fail. */
+const SIGN_IN_PATHS: ReadonlySet<string> = new Set(['/login', '/onboarding', '/consent']);
+
+/**
+ * The branching contract for the root loader. Pulled out of the route module so it can be unit-tested without spinning a TanStack Router instance.
+ *
+ * @param queryClient - Client holding the onboarding status the root loader primes.
+ * @param pathname - The path being entered, before any redirect.
+ * @returns Where to send the visitor instead, or null to let the path load.
+ */
 export const resolveOnboardingRedirect = async (
   queryClient: QueryClient,
   pathname: string,
-): Promise<'/login' | '/onboarding' | null> => {
+): Promise<'/' | '/login' | '/onboarding' | null> => {
   const status = await queryClient.ensureQueryData(onboardingStatusQueryOptions);
+  // A hosted demo that booted before its operator existed answers 401 everywhere, so it keeps the set-up redirect instead of bouncing between / and /login.
+  if (status.demoMode && status.masterExists) return SIGN_IN_PATHS.has(pathname) ? '/' : null;
   if (!status.masterExists && pathname !== '/onboarding') return '/onboarding';
   if (status.masterExists && pathname === '/onboarding') return '/login';
   return null;

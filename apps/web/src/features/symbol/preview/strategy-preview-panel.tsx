@@ -8,6 +8,7 @@
 // apps/web is decimal-barred, so every money field arrives pre-computed as a
 // string and this file only FORMATS (Number for display, no math on money).
 
+import { useMemo } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 
 import type {
@@ -192,6 +193,8 @@ export interface StrategyPreviewPanelProps {
   readonly account?: AccountSnapshotWire | undefined;
   readonly quoteAsset?: string | undefined;
   readonly filters?: SymbolFilters | undefined;
+  /** Profile config under the draft. The symbol override form drops profile-only keys such as `candleInterval`, and without them a strategy that reads candles has no decision window to project from. */
+  readonly inheritedConfig?: Record<string, unknown> | undefined;
 }
 
 /**
@@ -207,9 +210,11 @@ export function StrategyPreviewPanel({
   account,
   quoteAsset,
   filters,
+  inheritedConfig,
 }: StrategyPreviewPanelProps): React.JSX.Element {
   const { control } = useFormContext();
-  const config = (useWatch({ control }) ?? {}) as Record<string, unknown>;
+  const draft = useWatch({ control }) as Record<string, unknown> | undefined;
+  const config = useMemo(() => ({ ...inheritedConfig, ...draft }), [inheritedConfig, draft]);
   const { model, isLoading, error } = usePreviewModel({
     strategyName,
     profileId,

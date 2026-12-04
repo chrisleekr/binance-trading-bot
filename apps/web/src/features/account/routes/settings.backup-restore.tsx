@@ -22,13 +22,6 @@ import { BackupSettingsCard } from '@/features/account/components/backup-setting
 import { ConfirmPanel, useConfirmIdentity } from '@/features/account/components/confirm-identity';
 import { settingsRoute } from '@/features/account/routes/settings';
 
-const downloadBackup = (): void => {
-  // Browser-driven download. The API returns a streaming pg_dump custom-format
-  // body; opening the URL directly lets the browser save it without buffering
-  // the full archive into JS memory first.
-  window.location.href = `${getApiBaseUrl()}/backup`;
-};
-
 /** Refusals of the confirmation itself. Their messages are fixed server text, so unlike any other restore failure they are safe to show. */
 const PROOF_REFUSALS: ReadonlySet<ErrorCode> = new Set([
   'INVALID_PASSWORD',
@@ -129,8 +122,9 @@ function BackupRestorePage(): React.JSX.Element {
             Saves a single backup file with your entire setup — every profile, API key, strategy
             config, and trade history. Your browser downloads it directly.
           </p>
-          <Button onClick={downloadBackup} variant="default" className="w-full sm:w-56">
-            Download backup
+          {/* A plain link, not a fetch: the API streams a pg_dump body and following the link lets the browser save it without buffering the archive into JS memory. A link click is also what the browser demo intercepts to serve downloads. */}
+          <Button asChild variant="default" className="w-full sm:w-56">
+            <a href={`${getApiBaseUrl()}/backup`}>Download backup</a>
           </Button>
         </div>
       </Panel>

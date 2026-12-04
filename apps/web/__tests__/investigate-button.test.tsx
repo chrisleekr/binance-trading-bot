@@ -230,7 +230,7 @@ describe('<InvestigateButton>', () => {
 
     // Text, not presence: a missing i18n key renders as the key itself and would satisfy a node-only check.
     expect(await screen.findByTestId('investigate-demo-unavailable')).toHaveTextContent(
-      /turned off in the live demo/,
+      /turned off in the demo/,
     );
     expect(screen.queryByTestId('diagnosis-confirm')).toBeNull();
     expect(screen.queryByTestId('diagnosis-start')).toBeNull();
@@ -245,7 +245,7 @@ describe('<InvestigateButton>', () => {
 
     // Text, not presence: a missing i18n key renders as the key itself and would satisfy a node-only check.
     expect(await screen.findByTestId('investigate-demo-unavailable')).toHaveTextContent(
-      /turned off in the live demo/,
+      /turned off in the demo/,
     );
     expect(screen.queryByTestId('investigate-again')).toBeNull();
   });

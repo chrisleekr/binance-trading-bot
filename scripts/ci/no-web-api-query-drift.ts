@@ -275,7 +275,15 @@ const canonicalPath = (rawPath: string): string => {
  */
 const canonicalApiPath = (expression: Expression): string | null => {
   const shape = pathShape(expression);
-  if (shape === null) return null;
+  return shape === null ? null : apiPathFromShape(shape);
+};
+
+/**
+ * Applies the apiFetch base semantics to an already-reduced path shape.
+ * @param shape - Finite path shape with runtime segments as braces.
+ * @returns The canonical mounted API path.
+ */
+const apiPathFromShape = (shape: string): string => {
   const path = canonicalPath(shape);
   return path === '/api' || path.startsWith('/api/')
     ? path
@@ -589,6 +597,8 @@ const scanWebSource = (
 
     if (
       context.file !== 'apps/web/src/shared/lib/api.ts' &&
+      // The demo build swaps the global fetch itself, so it must reference it as a value.
+      context.file !== 'apps/web/src/demo/index.ts' &&
       isGlobalFetch(node) &&
       !isDirectCallTarget(node)
     ) {
@@ -795,103 +805,304 @@ const mountedOperations = async (definitions: readonly ApiOperation[]): Promise<
   return operations;
 };
 
-const webFiles = collectOrExit({
-  root: guardRoot,
-  label: 'web runtime source files',
-  skipDirs: SKIP_DIRS,
-  test: isRuntimeSource,
-  roots: [{ name: 'apps/web/src', anchors }],
-}).sort();
-
-// Rooted at repoRoot rather than guardRoot, so unlike the web walk above these two stops cannot be driven from the self-test: mountedOperations imports the real API modules by repoRoot URL below, and pointing the walk at a fixture would desync the two halves. They are proven by the real run only, which is weaker than this repo's usual bar and is written here rather than left to be inferred from the absence of a fixture.
-//
-// The route walk is what the web side is judged AGAINST, so a narrowing here is not merely a smaller scan: every operation it fails to parse turns real call sites into `unresolved mounted operation` noise, and the reader is told the web code drifted when the truth is that the walk did. It floors on the two modules the parse is already anchored on by URL below.
-const apiFiles = collectOrExit({
-  root: repoRoot,
-  label: 'API route source files',
-  skipDirs: SKIP_DIRS,
-  test: isRuntimeSource,
-  roots: [
-    {
-      name: 'apps/api/src/routes',
-      anchors: [
-        'apps/api/src/routes/mount.ts',
-        'apps/api/src/routes/docs.ts',
-        'apps/api/src/routes/auth.ts',
-      ],
-    },
-  ],
-}).sort();
-const compiler = new API({ cwd: repoRoot });
-const snapshot = await compiler.updateSnapshot({ openFiles: [...webFiles, ...apiFiles] });
+/**
+ * Walks the web runtime sources the scanner reads, refusing a walk that narrowed past the anchored modules.
+ * @returns Sorted absolute paths of every web runtime source file.
+ */
+const walkWebFiles = (): string[] =>
+  collectOrExit({
+    root: guardRoot,
+    label: 'web runtime source files',
+    skipDirs: SKIP_DIRS,
+    test: isRuntimeSource,
+    roots: [{ name: 'apps/web/src', anchors }],
+  }).sort();
 
 /**
- * Loads one source through the shared compiler snapshot so parent links are available.
+ * Loads one source through a shared compiler snapshot so parent links are available.
+ * @param snapshot - Compiler snapshot that already opened the file.
  * @param file - Absolute TypeScript source path.
  * @param base - Base path used for stable diagnostics.
  * @returns Parsed source and its relative file name.
  */
-const loadContext = async (file: string, base: string): Promise<SourceContext> => {
+const loadContext = async (
+  snapshot: Awaited<ReturnType<API['updateSnapshot']>>,
+  file: string,
+  base: string,
+): Promise<SourceContext> => {
   const project = await snapshot.getDefaultProjectForFile(file);
   const source = project ? await project.program.getSourceFile(file) : null;
   if (!source) throw new Error('TypeScript AST did not load ' + file);
   return { file: relative(base, file).split(sep).join('/'), source };
 };
 
-try {
-  const webContexts = await Promise.all(webFiles.map((file) => loadContext(file, guardRoot)));
-  const apiContexts = await Promise.all(apiFiles.map((file) => loadContext(file, repoRoot)));
-  const definitions = routeDefinitions(apiContexts);
-  if (definitions.length === 0) throw new Error('zero createRoute definitions parsed');
-  const operations = await mountedOperations(definitions);
-  if (operations.length === 0) throw new Error('zero mounted OpenAPI operations parsed');
-
-  const uses: CanonicalUse[] = [];
-  const violations: string[] = [];
-  for (const context of webContexts) scanWebSource(context, uses, violations);
-  if (uses.length === 0 && violations.length === 0) {
-    console.error('no-web-api-query-drift: zero query-bearing HTTP API sites found');
-    process.exit(1);
-  }
-
-  for (const use of uses) {
-    const operation = operations.find(
-      (candidate) => candidate.method === use.method && candidate.path === use.path,
-    );
-    const location = use.file + ':' + use.line;
-    if (!operation) {
-      violations.push(location + ' unresolved mounted operation ' + use.method + ' ' + use.path);
-      continue;
+/**
+ * Reduces a path expression to a shape like {@link pathShape}, and also follows a same-file helper that wraps the path (such as a per-feature symbolPath), so a call through it still resolves. Only literal helper arguments are substituted; every other value is a runtime segment.
+ * @param expression - Path expression passed to a canonical helper.
+ * @param source - Source file whose top-level declarations hold the local helpers.
+ * @param bound - Helper parameter names already bound to literal argument text.
+ * @param depth - Remaining helper-call nesting allowed, so a self-referencing helper cannot loop.
+ * @returns A path with runtime segments as braces, otherwise null.
+ */
+const resolveShape = (
+  expression: Expression,
+  source: SourceFile,
+  bound: ReadonlyMap<string, string>,
+  depth: number,
+): string | null => {
+  const node = unwrap(expression);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    let path = node.head.text;
+    for (const span of node.templateSpans) {
+      const inner = unwrap(span.expression);
+      // A span that is itself a same-file helper call (a per-resource path plus a suffix) is followed; any other call, such as encodePathSegment, is a runtime segment.
+      const value = ts.isIdentifier(inner)
+        ? bound.get(inner.text)
+        : ts.isCallExpression(inner)
+          ? resolveShape(inner, source, bound, depth)
+          : undefined;
+      path += value ?? '{}';
+      path += span.literal.text;
     }
-    for (const key of use.keys) {
-      if (!operation.keys.has(key)) {
-        violations.push(
-          location +
-            ' ' +
-            use.method +
-            ' ' +
-            use.path +
-            ' sends undeclared query key "' +
-            key +
-            '"; API operation: ' +
-            operation.file,
-        );
+    return path;
+  }
+  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || depth === 0) return null;
+  const name = node.expression.text;
+  if (name === 'accountPath' && node.arguments[0]) {
+    const relativePath = resolveShape(node.arguments[0], source, bound, depth);
+    if (relativePath === null) return null;
+    return '/accounts/{}' + (relativePath.startsWith('/') ? relativePath : '/' + relativePath);
+  }
+  for (const statement of source.statements) {
+    const declaration = ts.isVariableStatement(statement)
+      ? statement.declarationList.declarations.find(
+          (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === name,
+        )
+      : undefined;
+    const fn = declaration?.initializer ? unwrap(declaration.initializer) : undefined;
+    if (!fn || !ts.isArrowFunction(fn) || ts.isBlock(fn.body)) continue;
+    const next = new Map<string, string>();
+    fn.parameters.forEach((parameter, index) => {
+      const argument = node.arguments[index] ? unwrap(node.arguments[index]) : undefined;
+      if (
+        ts.isIdentifier(parameter.name) &&
+        argument &&
+        (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument))
+      ) {
+        next.set(parameter.name.text, argument.text);
+      }
+    });
+    return resolveShape(fn.body, source, next, depth - 1);
+  }
+  return null;
+};
+
+/** One HTTP API call the web app makes, whether or not it carries a query. */
+export interface WebCall {
+  readonly file: string;
+  readonly line: number;
+  readonly method: string;
+  readonly path: string;
+}
+
+/**
+ * Reads the HTTP method of a call's options literal, which is GET when absent.
+ * @param options - The options argument of an apiFetch or raw fetch call, if any.
+ * @returns The upper-cased literal method, otherwise null when it cannot be read statically.
+ */
+const literalMethod = (options: Expression | undefined): string | null => {
+  if (!options) return 'GET';
+  const object = unwrap(options);
+  if (!ts.isObjectLiteralExpression(object)) return null;
+  if (object.properties.some((property) => ts.isSpreadAssignment(property))) return null;
+  const member = object.properties.find((property) => propertyName(property.name) === 'method');
+  if (!member) return 'GET';
+  if (!ts.isPropertyAssignment(member)) return null;
+  const value = unwrap(member.initializer);
+  return ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)
+    ? value.text.toUpperCase()
+    : null;
+};
+
+/**
+ * Resolves a helper argument to its canonical API path through same-file wrapper helpers.
+ * @param expression - Path expression passed to a canonical helper.
+ * @param context - Source owner whose local helpers may wrap the path.
+ * @returns The canonical mounted API path, otherwise null.
+ */
+const resolvedPath = (expression: Expression, context: SourceContext): string | null => {
+  const shape = resolveShape(expression, context.source, new Map(), 3);
+  return shape === null ? null : apiPathFromShape(shape);
+};
+
+/**
+ * Resolves a raw fetch URL to its canonical API path, or 'not-api' for a literal that is not under /api. The one raw call that builds its URL from the configured API base resolves to the /api mount.
+ * @param expression - First argument of a raw fetch call.
+ * @param context - Source owner, used to read the base-url call text.
+ * @returns The canonical path, 'not-api', or null when the URL is not static.
+ */
+const rawFetchPath = (expression: Expression, context: SourceContext): string | null => {
+  const node = unwrap(expression);
+  if (ts.isStringLiteral(node) && !/^\/api(\/|$)/.test(node.text)) return 'not-api';
+  const first = ts.isTemplateExpression(node) ? node.templateSpans[0] : undefined;
+  if (
+    ts.isTemplateExpression(node) &&
+    node.head.text === '' &&
+    first?.expression.getText(context.source) === 'getApiBaseUrl()'
+  ) {
+    const rest = node.templateSpans.slice(1).map((span) => '{}' + span.literal.text);
+    return canonicalPath('/api' + first.literal.text + rest.join(''));
+  }
+  return resolvedPath(node, context);
+};
+
+/**
+ * Finds every HTTP API call in one file (apiFetch, apiDownloadUrl, raw fetch), not only the query-bearing ones, failing closed on a call it cannot resolve.
+ * @param context - Parsed web source being scanned.
+ * @param calls - Mutable sink of resolved calls.
+ * @param violations - Mutable sink of calls whose method or path is not static.
+ */
+const collectEveryCall = (context: SourceContext, calls: WebCall[], violations: string[]): void => {
+  const visit = (node: Node): void => {
+    if (ts.isCallExpression(node) && node.arguments[0]) {
+      const callee = node.expression;
+      const helper = ts.isIdentifier(callee) && isApiHelper(callee.text) ? callee.text : null;
+      const rawFetch =
+        helper === null &&
+        context.file !== 'apps/web/src/shared/lib/api.ts' &&
+        isGlobalFetch(callee);
+      if (helper !== null || rawFetch) {
+        const path = rawFetch
+          ? rawFetchPath(node.arguments[0], context)
+          : resolvedPath(node.arguments[0], context);
+        const method =
+          helper === 'apiDownloadUrl'
+            ? 'GET'
+            : literalMethod(helper === 'apiFetch' ? node.arguments[2] : node.arguments[1]);
+        const line = lineOf(context.source, node);
+        if (path === null) violations.push(`${context.file}:${line} API path is not static`);
+        else if (method === null)
+          violations.push(`${context.file}:${line} HTTP method is not a literal`);
+        else if (path !== 'not-api') calls.push({ file: context.file, line, method, path });
       }
     }
-  }
+    node.forEachChild(visit);
+  };
+  context.source.forEachChild(visit);
+};
 
-  if (violations.length > 0) {
-    console.error('Web/API query canonical-form violations:');
-    for (const violation of [...new Set(violations)].sort()) console.error(violation);
-    process.exit(1);
-  }
-
-  console.log(
-    'no-web-api-query-drift: query-bearing HTTP API sites: ' +
-      uses.length +
-      '; sent keys: ' +
-      uses.reduce((sum, use) => sum + use.keys.size, 0),
+/**
+ * Enumerates every (method, canonical path) the web app calls, for gates that compare web calls with another surface. Walks through the shared helper, so a narrowed walk stops here.
+ * @returns Every resolved call, and a diagnostic for each call that could not be resolved statically.
+ */
+export const scanEveryWebCall = async (): Promise<{
+  calls: WebCall[];
+  violations: string[];
+}> => {
+  // The demo reimplements the API, so its own helper calls are not web calls to be mocked. Matched on the guard-root-relative path so an unrelated `demo` folder or checkout dir is not dropped.
+  const webFiles = walkWebFiles().filter(
+    (file) => !relative(guardRoot, file).split(sep).join('/').startsWith('apps/web/src/demo/'),
   );
-} finally {
-  await compiler.close();
-}
+  const compiler = new API({ cwd: repoRoot });
+  try {
+    const snapshot = await compiler.updateSnapshot({ openFiles: webFiles });
+    const calls: WebCall[] = [];
+    const violations: string[] = [];
+    for (const file of webFiles) {
+      collectEveryCall(await loadContext(snapshot, file, guardRoot), calls, violations);
+    }
+    return { calls, violations };
+  } finally {
+    await compiler.close();
+  }
+};
+
+const main = async (): Promise<void> => {
+  const webFiles = walkWebFiles();
+  // Rooted at repoRoot rather than guardRoot, so unlike the web walk above these two stops cannot be driven from the self-test: mountedOperations imports the real API modules by repoRoot URL below, and pointing the walk at a fixture would desync the two halves. They are proven by the real run only, which is weaker than this repo's usual bar and is written here rather than left to be inferred from the absence of a fixture.
+  //
+  // The route walk is what the web side is judged AGAINST, so a narrowing here is not merely a smaller scan: every operation it fails to parse turns real call sites into `unresolved mounted operation` noise, and the reader is told the web code drifted when the truth is that the walk did. It floors on the two modules the parse is already anchored on by URL below.
+  const apiFiles = collectOrExit({
+    root: repoRoot,
+    label: 'API route source files',
+    skipDirs: SKIP_DIRS,
+    test: isRuntimeSource,
+    roots: [
+      {
+        name: 'apps/api/src/routes',
+        anchors: [
+          'apps/api/src/routes/mount.ts',
+          'apps/api/src/routes/docs.ts',
+          'apps/api/src/routes/auth.ts',
+        ],
+      },
+    ],
+  }).sort();
+  const compiler = new API({ cwd: repoRoot });
+  const snapshot = await compiler.updateSnapshot({ openFiles: [...webFiles, ...apiFiles] });
+
+  try {
+    const webContexts = await Promise.all(
+      webFiles.map((file) => loadContext(snapshot, file, guardRoot)),
+    );
+    const apiContexts = await Promise.all(
+      apiFiles.map((file) => loadContext(snapshot, file, repoRoot)),
+    );
+    const definitions = routeDefinitions(apiContexts);
+    if (definitions.length === 0) throw new Error('zero createRoute definitions parsed');
+    const operations = await mountedOperations(definitions);
+    if (operations.length === 0) throw new Error('zero mounted OpenAPI operations parsed');
+
+    const uses: CanonicalUse[] = [];
+    const violations: string[] = [];
+    for (const context of webContexts) scanWebSource(context, uses, violations);
+    if (uses.length === 0 && violations.length === 0) {
+      console.error('no-web-api-query-drift: zero query-bearing HTTP API sites found');
+      process.exit(1);
+    }
+
+    for (const use of uses) {
+      const operation = operations.find(
+        (candidate) => candidate.method === use.method && candidate.path === use.path,
+      );
+      const location = use.file + ':' + use.line;
+      if (!operation) {
+        violations.push(location + ' unresolved mounted operation ' + use.method + ' ' + use.path);
+        continue;
+      }
+      for (const key of use.keys) {
+        if (!operation.keys.has(key)) {
+          violations.push(
+            location +
+              ' ' +
+              use.method +
+              ' ' +
+              use.path +
+              ' sends undeclared query key "' +
+              key +
+              '"; API operation: ' +
+              operation.file,
+          );
+        }
+      }
+    }
+
+    if (violations.length > 0) {
+      console.error('Web/API query canonical-form violations:');
+      for (const violation of [...new Set(violations)].sort()) console.error(violation);
+      process.exit(1);
+    }
+
+    console.log(
+      'no-web-api-query-drift: query-bearing HTTP API sites: ' +
+        uses.length +
+        '; sent keys: ' +
+        uses.reduce((sum, use) => sum + use.keys.size, 0),
+    );
+  } finally {
+    await compiler.close();
+  }
+};
+
+if (import.meta.main) await main();

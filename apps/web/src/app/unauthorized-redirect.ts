@@ -16,11 +16,18 @@ export interface LoginRedirect {
  * already on `/login` — re-navigating there would nest `/login` into `from` on
  * every hop (a recursive-encoded URL) and stack junk history entries. The 401
  * during a sign-in attempt is the common trigger for that no-op case.
+ *
+ * @param currentPathname - Path the app is on when the 401 lands.
+ * @param returnTo - Full URL, query included, to come back to after signing in.
+ * @param demoMode - Whether this is a demo deployment, which has no sign-in page to send anyone to.
+ * @returns The login navigation, or null when there is nowhere useful to go.
  */
 export function planUnauthorizedRedirect(
   currentPathname: string,
   returnTo: string,
+  demoMode: boolean,
 ): LoginRedirect | null {
-  if (currentPathname === '/login') return null;
+  // A demo has no sign-in, so its 401 means a misconfigured box, and the root loader would send /login straight back to /, looping.
+  if (demoMode || currentPathname === '/login') return null;
   return { to: '/login', search: { from: returnTo, reason: 'expired' }, replace: true };
 }

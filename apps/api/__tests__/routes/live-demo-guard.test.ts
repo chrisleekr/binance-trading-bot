@@ -158,6 +158,9 @@ describeIfInfra('requireNotDemo deny-list under LIVE_DEMO', () => {
   it('auth POST /password is locked', async () => {
     await expect403('/api/auth/password', 'POST', '{}');
   });
+  it('auth GET /session is locked', async () => {
+    await expect403('/api/auth/session', 'GET');
+  });
   it('auth GET /sessions is locked', async () => {
     await expect403('/api/auth/sessions', 'GET');
   });

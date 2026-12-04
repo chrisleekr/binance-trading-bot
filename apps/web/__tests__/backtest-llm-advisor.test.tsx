@@ -411,7 +411,7 @@ describe('BacktestLlmAdvisor', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByTestId('backtest-llm-demo-unavailable')).toHaveTextContent(
-      'turned off in the live demo',
+      'turned off in the demo',
     );
     // The newest row is the error one, and its demo copy must not name Regenerate — a control this visitor cannot see.
     expect(await screen.findByTestId('backtest-llm-error')).not.toHaveTextContent('Regenerate');

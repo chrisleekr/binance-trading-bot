@@ -406,6 +406,7 @@ export const authRouter = (di: DI): ApiHono => {
     '/agent-access/*',
     '/security-settings',
     '/security-events',
+    '/session',
     '/callback/*',
   ]) {
     app.use(path, requireNotDemo(di));

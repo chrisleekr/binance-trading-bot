@@ -54,6 +54,8 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        // The demo's offline candle file is over the precache size limit, and the demo never registers a worker, so precaching it would only fail the build.
+        globIgnores: ['**/fallback-candles-*.js'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api/],
         cleanupOutdatedCaches: true,

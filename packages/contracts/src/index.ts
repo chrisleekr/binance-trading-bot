@@ -63,3 +63,4 @@ export * from './account-settings.js';
 export * from './ai-provider.js';
 export * from './account-health.js';
 export * from './worker-crons.js';
+export * from './live-demo.js';

@@ -115,6 +115,86 @@ describe('SymbolConfigPanel', () => {
     expect(screen.queryByTestId('profile-sections-nav')).not.toBeInTheDocument();
   });
 
+  it('feeds the preview the profile candle interval the override form leaves out', async () => {
+    const momentum = { ...sampleStrategies[0], name: 'momentum', version: '1.0.0' };
+    const { fetchMock } = setUp((url) => {
+      if (url.endsWith('/profiles/p1/symbols/BTCUSDT')) {
+        return json({ symbol: 'BTCUSDT', overrideConfig: null, source: 'manual' });
+      }
+      if (url.endsWith('/profiles/p1')) {
+        return json({
+          ...sampleProfile,
+          strategyName: 'momentum',
+          strategyVersion: '1.0.0',
+          config: { ...sampleProfile.config, candleInterval: '4h' },
+        });
+      }
+      if (url.endsWith('/strategies')) return json([momentum]);
+      if (url.includes('/candles')) return json([]);
+      return new Response('not found', { status: 404 });
+    });
+
+    const urls = (): string[] =>
+      fetchMock.mock.calls.map(([input]) => (input instanceof Request ? input.url : String(input)));
+    await waitFor(
+      () =>
+        expect(urls().some((u) => u.includes('/candles') && u.includes('interval=4h'))).toBe(true),
+      { timeout: 5000 },
+    );
+  });
+
+  it('feeds the preview the override value when profile and override set the same key', async () => {
+    const regimeSchema = {
+      type: 'object' as const,
+      properties: {
+        regime: {
+          type: 'object',
+          properties: {
+            period: { type: 'integer' },
+            confirmBars: { type: 'integer' },
+            exposure: { type: 'object', properties: { enabled: { type: 'boolean' } } },
+          },
+        },
+      },
+    };
+    const regime = { period: 10, confirmBars: 2, exposure: { enabled: true } };
+    const { fetchMock } = setUp((url) => {
+      if (url.endsWith('/profiles/p1/symbols/BTCUSDT')) {
+        return json({
+          symbol: 'BTCUSDT',
+          overrideConfig: { regime: { period: 20 } },
+          source: 'manual',
+        });
+      }
+      if (url.endsWith('/profiles/p1')) {
+        return json({ ...sampleProfile, config: { ...sampleProfile.config, regime } });
+      }
+      if (url.endsWith('/strategies')) {
+        return json([{ ...sampleStrategies[0], overrideConfigSchema: regimeSchema }]);
+      }
+      if (url.includes('/candles')) return json([]);
+      return new Response('not found', { status: 404 });
+    });
+
+    // The regime window is max(period * 5, period + confirmBars + 5) daily frames: 100 for the override's 20, 50 for the profile's 10.
+    const dayMs = 86_400_000;
+    const regimeFrames = (): number[] =>
+      fetchMock.mock.calls
+        .map(
+          ([input]) =>
+            new URL(input instanceof Request ? input.url : String(input), 'http://localhost'),
+        )
+        .filter((u) => u.pathname.endsWith('/candles') && u.searchParams.get('interval') === '1d')
+        .map(
+          (u) =>
+            (Date.parse(u.searchParams.get('to') ?? '') -
+              Date.parse(u.searchParams.get('from') ?? '')) /
+            dayMs,
+        );
+    await waitFor(() => expect(regimeFrames()).toContain(100), { timeout: 5000 });
+    expect(regimeFrames()).not.toContain(50);
+  });
+
   it('Save sends a PATCH carrying only the diffed override leaf', async () => {
     let patchBody: unknown;
     setUp((url, init) => {

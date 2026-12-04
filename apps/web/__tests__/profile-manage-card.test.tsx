@@ -138,7 +138,7 @@ describe('<ProfileManageCard>', () => {
     const card = await screen.findByTestId('profile-manage-card');
     // Asserts the COPY, not just the node: `I18nKey` is `${string}.${string}` and the fallback provider returns the key itself when it is missing, so a presence-only check passes while the demo renders the raw string `demo.reconcile_fees_unavailable`. A literal fragment, never `t(...)` — comparing against `t` would return the key on both sides and be a tautology.
     expect(within(card).getByTestId('reconcile-fees-demo-unavailable')).toHaveTextContent(
-      /turned off in the live demo/,
+      /turned off in the demo/,
     );
     expect(screen.queryByTestId('profile-manage-reconcile-fees')).toBeNull();
     // The card is not an empty shell: Investigate stays, and its own drawer carries the demo explanation.
