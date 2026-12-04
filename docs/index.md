@@ -12,6 +12,8 @@
 
 A self-hosted app that trades on **Binance** for you, following rules you set. You run it on your own server, connect it to your Binance account with an API key, and it watches the market and places buy and sell orders on your behalf.
 
+[Try the demo in your browser](https://chrisleekr.github.io/binance-trading-bot/demo/){ .md-button .md-button--primary } It is the real web app on recent Binance prices: no sign-in, read-only, and it never places an order.
+
 !!! info "Every screenshot in this guide shows fabricated data"
 
     The screenshots are generated automatically against a throwaway database filled
