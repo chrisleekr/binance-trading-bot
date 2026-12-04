@@ -1,9 +1,9 @@
-// Market-trend computation. Pure, I/O-free helpers the cron wraps with the
-// Binance fetches and the Redis write. Kept separate so the regime
-// classification and breadth math are unit-tested without a network.
+// Market-trend computation. Pure, I/O-free helpers the worker cron and the browser demo both call, so the regime classification and breadth math have one definition.
 
-import { ema, sma, type CandleWindow } from '@app/indicators';
+import Decimal from 'decimal.js';
 import type { MarketBreadth, MarketRegime, MarketTrendSymbol } from '@app/contracts';
+
+import { ema, sma, type CandleWindow } from './index.js';
 
 /** 50-day SMA: the price-vs-trend line the regime reads. */
 export const SMA_PERIOD = 50;
@@ -29,8 +29,8 @@ export const BREADTH_QUOTE = 'USDT';
  */
 export const classifyTrend = (symbol: string, window: CandleWindow): MarketTrendSymbol | null => {
   if (window.length < MIN_CANDLES) return null;
-  const lastClose = window[window.length - 1]?.close;
-  if (lastClose === undefined) return null;
+  // The length guard above proves the window is non-empty.
+  const lastClose = window[window.length - 1]!.close;
 
   const ma50 = sma(window, SMA_PERIOD);
   const emaFast = ema(window, EMA_FAST);
@@ -77,6 +77,6 @@ export const computeBreadth = (tickers: readonly BreadthTicker[]): MarketBreadth
     const n = Number(t.priceChangePercent);
     if (Number.isFinite(n) && n > 0) upCount += 1;
   }
-  const percentUp = Math.round((upCount / total) * 1000) / 10;
+  const percentUp = new Decimal(upCount).div(total).times(100).toDecimalPlaces(1).toNumber();
   return { upCount, total, percentUp };
 };

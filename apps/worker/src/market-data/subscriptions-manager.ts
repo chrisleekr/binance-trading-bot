@@ -25,7 +25,7 @@ import type {
 } from '@app/binance';
 
 import type { ParsedMarketEvent } from './types.js';
-import { feedIntervals } from './feed-intervals.js';
+import { feedIntervals } from '@app/strategy-backtest';
 
 export interface MarketSubscriptionsManagerOptions {
   readonly port: MarketDataPort;

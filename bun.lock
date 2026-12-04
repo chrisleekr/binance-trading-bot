@@ -12,6 +12,7 @@
         "@app/discovery": "workspace:*",
         "@app/money": "workspace:*",
         "@app/notify": "workspace:*",
+        "@app/strategy-backtest": "workspace:*",
         "@app/strategy-core": "workspace:*",
         "@app/strategy-registry": "workspace:*",
         "@app/strategy-trailing-trade": "workspace:*",
@@ -245,6 +246,7 @@
       "name": "@app/indicators",
       "version": "1.0.0",
       "dependencies": {
+        "@app/contracts": "workspace:*",
         "@app/strategy-core": "workspace:*",
         "decimal.js": "~10.6.0",
       },
@@ -298,6 +300,7 @@
       "name": "@app/strategy-backtest",
       "version": "1.0.0",
       "dependencies": {
+        "@app/contracts": "workspace:*",
         "@app/indicators": "workspace:*",
         "@app/money": "workspace:*",
         "@app/strategy-core": "workspace:*",

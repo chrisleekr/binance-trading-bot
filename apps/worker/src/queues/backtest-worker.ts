@@ -10,7 +10,7 @@ import {
 } from '@app/contracts';
 import { profileRepo, repo, type Database } from '@app/db';
 import type { LedgerEntry } from '@app/db';
-import { BacktestCancelledError } from 'backtest/replay.js';
+import { BacktestCancelledError } from '@app/strategy-backtest';
 import { emitEvent } from 'executor/event-emitter.js';
 import type { NotifyEvent } from 'notifiers/notify-event.js';
 import type { QueueSet } from './queue-set.js';

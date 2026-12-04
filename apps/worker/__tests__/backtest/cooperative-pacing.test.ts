@@ -12,7 +12,7 @@ import {
   type StreamRequest,
   type SymbolCandles,
 } from '@app/strategy-backtest';
-import { cooperativeDataSource, throttleSleepMs } from '../../src/backtest/replay.js';
+import { cooperativeDataSource, throttleSleepMs } from '../../src/backtest/cooperative-pacing.js';
 
 const HOUR = 3_600_000;
 

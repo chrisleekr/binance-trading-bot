@@ -274,9 +274,9 @@ describe('missing or stale conversion is unavailable; drawdown uses full-resolut
 });
 
 describe('runs the committed fixture through the worker replay; 1.02 changes a decision vs 1.01', () => {
-  it('imports the replay the worker runs', () => {
+  it('imports the replay the worker runs, from the shared package', () => {
     expect(readFileSync(join(ROOT, SCRIPT), 'utf8')).toMatch(
-      /apps\/worker\/src\/backtest\/replay\.js/,
+      /import \{[^}]*replayPrepared[^}]*\} from '@app\/strategy-backtest'/,
     );
   });
 

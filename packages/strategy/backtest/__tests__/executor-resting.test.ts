@@ -48,6 +48,14 @@ describe('BacktestExecutor with a realistic (resting) fill model', () => {
     expect(open[0]).toMatchObject({ side: 'BUY', type: 'LIMIT', price: '95', origQty: '1' });
   });
 
+  it('exposes the raw book with the intent each order was placed under', async () => {
+    const ex = makeExecutor();
+    ex.setMarketContext(SYMBOL, new Decimal('100'), bar(0, '99', '101'));
+    await ex.apply(ctxAt(0), limitBuy('95', '1'));
+    expect(ex.getRestingOrders()).toHaveLength(1);
+    expect(ex.getRestingOrders()[0]?.intent.reason).toBe('grid-buy');
+  });
+
   it('skips the per-candle resting loop (no snapshotAccount) when the symbol has no resting order', async () => {
     const ex = makeExecutor();
     const spy = vi.spyOn(ex, 'snapshotAccount');

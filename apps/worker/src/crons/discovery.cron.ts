@@ -40,7 +40,7 @@ import { createAssetPolicyAbortRecordStore } from './discovery/abort-record.js';
 import { persistSnapshotBestEffort } from './discovery/snapshot.js';
 import { applyDiscoveryAdd, applyDiscoveryReap } from './discovery/apply.js';
 import { partitionByPin } from './discovery/pin-partition.js';
-import { BUNDLE_PROVIDER_ENTRY_HINT } from '../tick/bundle-providers.js';
+import { BUNDLE_PROVIDER_ENTRY_HINT } from '@app/strategy-backtest';
 import { discoveryMessage, notifyDiscovery, type ResolvedNotifiers } from './discovery/notify.js';
 import {
   runDiscoveryForProfile,

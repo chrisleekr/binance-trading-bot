@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   TechnicalsBundleConfigSchema,
   candleIntervalMs,
@@ -16,27 +15,19 @@ import {
   configFingerprint,
   resolveCandleWindow,
 } from '@app/strategy-core';
-import {
-  OhlcvFillModel,
-  arrayMarketDataSource,
-  runBacktest,
-  type EquityPoint,
-  type MarketDataSource,
-  type MarketTick,
-  type SymbolCandles,
-} from '@app/strategy-backtest';
-import { feedIntervals } from '../market-data/feed-intervals.js';
-import { ratingToSignal } from '../technicals/rating-to-signal.js';
-import {
-  TECHNICALS_SOURCE_CANDLE_LIMIT,
-  prepareTechnicalsRatingWindow,
-} from '../technicals/rating-window.js';
+import { feedIntervals } from './feed-intervals.js';
+import { OhlcvFillModel } from './ohlcv-fill.js';
+import { orderFeasibilityWarnings } from './order-feasibility-warnings.js';
+import { arrayMarketDataSource, type SymbolCandles } from './portfolio-source.js';
+import { ratingToSignal } from './rating-to-signal.js';
+import { TECHNICALS_SOURCE_CANDLE_LIMIT, prepareTechnicalsRatingWindow } from './rating-window.js';
+import { runBacktest, type BacktestFinalState } from './run.js';
+import type { EquityPoint, MarketDataSource } from './types.js';
 import {
   BUNDLE_PROVIDER_ENTRY_HINT,
   BUNDLE_PROVIDER_OVERRIDE,
   BUNDLE_PROVIDER_TECHNICALS,
-} from '../tick/bundle-providers.js';
-import { orderFeasibilityWarnings } from './order-feasibility-warnings.js';
+} from './bundle-providers.js';
 import { LruSignalCache, type SignalCache } from './signal-cache.js';
 
 /** Thrown to abort an in-flight replay when the run is cancelled out-of-band. */
@@ -52,13 +43,6 @@ const DAILY_INTERVAL = '1d' as const;
 // Trailing daily candles a decision sees: the longest regime moving-average period (200) plus confirmation bars, matching the rating-window discipline.
 const REGIME_WINDOW_CAP = 250;
 
-// Tick-count ceiling between cooperative event-loop yields. A tight replay loop over a long range otherwise starves the worker's heartbeat, throttled progress writes and BullMQ lock renewal. The time budget below yields far sooner when ticks are slow; this count bounds a fast run.
-const YIELD_EVERY_TICKS = 256;
-// Elapsed time is the real risk: one slow tick can take tens of milliseconds, so yielding on time keeps the gap well under the 60s heartbeat refresh whatever each tick costs.
-const YIELD_INTERVAL_MS = 50;
-// A throttled replay shrinks each work quantum, and so each proportional sleep, which bounds the latency a co-resident api or live process sees under ROLE=all.
-const THROTTLED_YIELD_INTERVAL_MS = 20;
-
 // Below this share of the expected candles a symbol's history is too sparse to trust. Just under 1 so a candle or two of edge rounding raises nothing.
 const COVERAGE_WARN_THRESHOLD = 0.95;
 // A run of this many missing candles is flagged even when overall coverage clears the threshold: one long hole hides a price discontinuity that the ratio cannot see.
@@ -72,77 +56,6 @@ const REPLAY_LIMITATIONS: readonly string[] = [
   'the price path inside a candle is unknown, so a fill inside one candle is an assumption about that path',
   'exchange filters are the values at run time, not the values in force during the replayed period',
 ];
-
-/**
- * Sleep to hold the replay to a `cpuShare` fraction of one core.
- *
- * @param workMs - Time spent working since the last yield.
- * @param cpuShare - Fraction of one core the replay may use; 1 or above means no sleep.
- * @returns Milliseconds to sleep so work / (work + sleep) equals `cpuShare`.
- */
-export const throttleSleepMs = (workMs: number, cpuShare: number): number =>
-  cpuShare >= 1 ? 0 : workMs * (1 / cpuShare - 1);
-
-export interface CooperativeYieldOptions {
-  /** Fraction of one core the replay may use, in (0, 1]. Default 1 = full speed. */
-  readonly cpuShare?: number;
-  /** Override the wall-clock yield budget; defaults by throttle state. */
-  readonly intervalMs?: number;
-  /** Tick-count fallback ceiling between yields. */
-  readonly everyN?: number;
-}
-
-/**
- * Build the per-tick pacer behind {@link cooperativeDataSource}: it returns immediately until the wall-clock budget or the tick ceiling is reached, then cedes the event loop (sleeping first when throttled), so a long replay cannot starve the worker's other jobs.
- *
- * @param options - The CPU share and yield cadence; each falls back to its default.
- * @returns A function to await once per tick, which resolves at once or after a yield.
- */
-function cooperativeYielder(options: CooperativeYieldOptions): () => Promise<void> {
-  const cpuShare = options.cpuShare ?? 1;
-  const everyN = options.everyN ?? YIELD_EVERY_TICKS;
-  const intervalMs =
-    options.intervalMs ?? (cpuShare < 1 ? THROTTLED_YIELD_INTERVAL_MS : YIELD_INTERVAL_MS);
-  let sinceYield = 0;
-  let lastYieldMs = Date.now();
-  return async () => {
-    const now = Date.now();
-    if (++sinceYield < everyN && now - lastYieldMs < intervalMs) return;
-    const sleepMs = throttleSleepMs(now - lastYieldMs, cpuShare);
-    await (sleepMs > 0
-      ? new Promise<void>((resolve) => setTimeout(resolve, sleepMs))
-      : new Promise<void>((resolve) => setImmediate(resolve)));
-    sinceYield = 0;
-    // Re-read after the sleep so the next quantum measures work, not rest.
-    lastYieldMs = Date.now();
-  };
-}
-
-/**
- * Wrap a stream so the replay cedes the event loop on a wall-clock budget, or every `everyN` ticks as a fallback. Pure scheduling: a yield never drops or reorders a tick, so the report is unchanged. `Date.now()` is read at this worker seam, not inside the pure engine.
- *
- * @param inner - The stream to pace.
- * @param options - The CPU share and the yield cadence.
- * @returns The same stream, ceding the event loop between ticks.
- */
-export function cooperativeDataSource(
-  inner: MarketDataSource,
-  options: CooperativeYieldOptions = {},
-): MarketDataSource {
-  return {
-    stream(req) {
-      const upstream = inner.stream(req);
-      const pace = cooperativeYielder(options);
-      async function* gen(): AsyncGenerator<MarketTick> {
-        for await (const tick of upstream) {
-          await pace();
-          yield tick;
-        }
-      }
-      return gen();
-    },
-  };
-}
 
 /**
  * The trailing closed window as of a decision, advanced through a forward-only cursor so each call is O(1) amortised.
@@ -385,6 +298,28 @@ export function replayIntervals(config: unknown, params: BacktestParams): Replay
 }
 
 /**
+ * Where each series a run reads must start loading. Every native window loads the same config-independent horizon before the run, so changing an indicator period cannot change the data a run is fingerprinted over; the detail series starts at the run itself.
+ *
+ * @param config - The parsed strategy config.
+ * @param params - The run's parameters.
+ * @returns The first open time to load, keyed by interval; every symbol loads each interval from the same instant.
+ */
+export function replaySeriesStarts(
+  config: unknown,
+  params: BacktestParams,
+): ReadonlyMap<CandleInterval, number> {
+  const { nativeIntervals, detailInterval } = replayIntervals(config, params);
+  const starts = new Map<CandleInterval, number>([[detailInterval, params.fromMs]]);
+  for (const interval of nativeIntervals) {
+    starts.set(
+      interval,
+      params.fromMs - TECHNICALS_SOURCE_CANDLE_LIMIT * replayIntervalMs(interval),
+    );
+  }
+  return starts;
+}
+
+/**
  * The one quote asset a basket is valued in.
  *
  * @param symbolInfos - The basket's exchange metadata.
@@ -416,14 +351,17 @@ const canonicalJson = (value: unknown): string =>
  * @param candlesByKey - Every candle series keyed `symbol|interval`; keys are sorted so map insertion order cannot change the hash.
  * @param symbolInfos - Exchange metadata whose filters shape order validity.
  * @param toMs - Exclusive end of the replay window; candles closing at or after it are skipped.
+ * @param createHash - Starts a SHA-256 hasher, injected so the engine stays free of Node crypto.
  * @returns A hex SHA-256 digest of the in-window candles and the symbol filters.
  */
 function dataFingerprintOf(
   candlesByKey: ReadonlyMap<string, readonly Candle[]>,
   symbolInfos: readonly SymbolInfo[],
   toMs: number,
+  createHash: () => Hasher,
 ): string {
-  const hash = createHash('sha256');
+  // Streamed per candle so a 576,000-candle series never sits in memory as one string.
+  const hash = createHash();
   for (const key of [...candlesByKey.keys()].sort()) {
     hash.update(`${key}\n`);
     for (const c of candlesByKey.get(key) ?? []) {
@@ -434,7 +372,7 @@ function dataFingerprintOf(
     }
   }
   hash.update(canonicalJson(symbolInfos.map((i) => [i.symbol, i.filters])));
-  return hash.digest('hex');
+  return hash.digest();
 }
 
 /**
@@ -469,6 +407,14 @@ function missingDetailNotes(
   });
 }
 
+/** Incremental SHA-256, so large inputs are hashed piece by piece instead of joined into one string. */
+export interface Hasher {
+  /** Feeds the next piece of text, encoded as UTF-8. */
+  update(text: string): void;
+  /** Lowercase hex digest of everything fed so far. */
+  digest(): string;
+}
+
 export interface ReplayPreparedInput {
   readonly strategy: AnyStrategy;
   /** Config already parsed by the strategy's schema. */
@@ -480,13 +426,19 @@ export interface ReplayPreparedInput {
   readonly candlesByKey: ReadonlyMap<string, Candle[]>;
   /** The deployed build, or `unknown`. */
   readonly buildId: string;
-  /** Fraction of one core the replay may use. */
-  readonly cpuShare?: number;
+  /** Starts an incremental SHA-256, injected so the engine runs in a browser; the fingerprints must be real SHA-256 hex digests to stay comparable across runs. */
+  readonly createHash: () => Hasher;
+  /** Cedes the event loop once before the CPU-bound metric pass; required so a host that must stay responsive cannot forget it, and a one-shot CLI passes a no-op. */
+  readonly yieldToLoop: () => Promise<void>;
+  /** Wraps the tick source to pace the replay; required so a host that must stay responsive cannot forget it, and a one-shot CLI passes the identity. */
+  readonly paceDataSource: (source: MarketDataSource) => MarketDataSource;
   readonly onProgress?: (update: BacktestProgressUpdate) => void;
   /** Checked on every frame; returning true aborts with {@link BacktestCancelledError}. */
   readonly shouldCancel?: () => boolean;
   /** Sees every valuation before the stored curve is downsampled. */
   readonly onEquityMark?: (point: EquityPoint) => void;
+  /** Sees where the replay ended (strategy state, resting orders, balances) before metrics are computed. */
+  readonly onFinalState?: (final: BacktestFinalState) => void;
 }
 
 /**
@@ -586,20 +538,20 @@ export async function replayPrepared(
     ),
   );
 
-  const dataFingerprint = dataFingerprintOf(candlesByKey, symbolInfos, toMs);
-  const contextFingerprint = createHash('sha256')
-    .update(
-      canonicalJson({
-        market: marketOf(params),
-        seed: 0,
-        strategyName: strategy.name,
-        strategyVersion: strategy.version,
-        buildId,
-        engineRevision: BACKTEST_ENGINE_REVISION,
-        dataFingerprint,
-      }),
-    )
-    .digest('hex');
+  const dataFingerprint = dataFingerprintOf(candlesByKey, symbolInfos, toMs, input.createHash);
+  const contextHash = input.createHash();
+  contextHash.update(
+    canonicalJson({
+      market: marketOf(params),
+      seed: 0,
+      strategyName: strategy.name,
+      strategyVersion: strategy.version,
+      buildId,
+      engineRevision: BACKTEST_ENGINE_REVISION,
+      dataFingerprint,
+    }),
+  );
+  const contextFingerprint = contextHash.digest();
 
   const totalFrames = Math.floor((toMs - fromMs) / detailMs);
   let lastPct = -1;
@@ -611,10 +563,7 @@ export async function replayPrepared(
   const report = await runBacktest({
     strategy,
     config,
-    dataSource: cooperativeDataSource(
-      arrayMarketDataSource(tickSeries),
-      input.cpuShare !== undefined ? { cpuShare: input.cpuShare } : {},
-    ),
+    dataSource: input.paceDataSource(arrayMarketDataSource(tickSeries)),
     fillModel: new OhlcvFillModel({
       makerBps: params.fees.makerBps,
       takerBps: params.fees.takerBps,
@@ -633,7 +582,7 @@ export async function replayPrepared(
     symbolInfos,
     decisionClock: { intervalMs: replayIntervalMs(decisionInterval), strategyInterval },
     // Cede the loop before the CPU-bound metric pass so a long run's heartbeat survives the gap after the last tick's yield.
-    onBeforeMetrics: () => new Promise<void>((resolve) => setImmediate(resolve)),
+    onBeforeMetrics: input.yieldToLoop,
     buildBundle: ({ symbol, asOfMs }) =>
       buildBundle(
         strategy,
@@ -667,6 +616,7 @@ export async function replayPrepared(
       }
     },
     ...(input.onEquityMark ? { onEquityMark: input.onEquityMark } : {}),
+    ...(input.onFinalState ? { onFinalState: input.onFinalState } : {}),
   });
 
   input.onProgress?.({ pct: 99, phase: 'finalize' });

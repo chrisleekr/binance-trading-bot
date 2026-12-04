@@ -3,10 +3,9 @@ import type { Candle } from '@app/strategy-core';
 
 import {
   prepareTechnicalsRatingWindow,
-  TECHNICALS_KLINE_REQUEST_LIMIT,
   TECHNICALS_RATING_BAR_LIMIT,
   TECHNICALS_SOURCE_CANDLE_LIMIT,
-} from '../../src/technicals/rating-window.js';
+} from '../src/rating-window.js';
 
 const MINUTE_MS = 60_000;
 
@@ -22,8 +21,7 @@ const candle = (index: number, volume = '1'): Candle => ({
 });
 
 describe('prepareTechnicalsRatingWindow', () => {
-  it('locks the Binance request, closed-source, and traded-rating limits', () => {
-    expect(TECHNICALS_KLINE_REQUEST_LIMIT).toBe(1_000);
+  it('locks the closed-source and traded-rating limits', () => {
     expect(TECHNICALS_SOURCE_CANDLE_LIMIT).toBe(999);
     expect(TECHNICALS_RATING_BAR_LIMIT).toBe(250);
   });

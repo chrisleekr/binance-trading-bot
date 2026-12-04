@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TechnicalsSignal } from '@app/contracts';
-import { LruSignalCache } from '../../src/backtest/signal-cache.js';
+import { LruSignalCache } from '../src/signal-cache.js';
 
 // The cache is value-opaque (it never inspects the signal), so a tagged stub
 // stands in for a real TechnicalsSignal.

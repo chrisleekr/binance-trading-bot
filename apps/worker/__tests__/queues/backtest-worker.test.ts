@@ -69,7 +69,7 @@ vi.mock('../../src/executor/event-emitter.js', () => ({ emitEvent }));
 
 // Import after mocks are registered.
 const { registerBacktestWorker } = await import('../../src/queues/backtest-worker.js');
-const { BacktestCancelledError } = await import('../../src/backtest/replay.js');
+const { BacktestCancelledError } = await import('@app/strategy-backtest');
 
 const silentLogger = pino({ level: 'silent' });
 

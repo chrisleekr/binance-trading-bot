@@ -6,6 +6,10 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./public-klines": "./src/public-klines.ts"
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b --noEmit && tsc -p tsconfig.test.json --noEmit",

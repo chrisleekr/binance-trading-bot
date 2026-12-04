@@ -15,8 +15,9 @@ type GetRange = typeof import('@app/db').repo.candles.getRange;
 // `packages/strategy/trailing-trade/__tests__/discovery-single-entry.test.ts`.
 
 const runBacktest = vi.hoisted(() => vi.fn());
-vi.mock('@app/strategy-backtest', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('@app/strategy-backtest')>();
+// replayPrepared imports runBacktest from the package's own module, so the stub must target that file rather than the package barrel.
+vi.mock('../../../../packages/strategy/backtest/src/run.js', async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
   return { ...orig, runBacktest };
 });
 

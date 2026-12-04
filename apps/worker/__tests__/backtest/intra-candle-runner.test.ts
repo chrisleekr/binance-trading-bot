@@ -6,8 +6,9 @@ type GetRange = typeof import('@app/db').repo.candles.getRange;
 // Scope: proves the runner hands the engine separate decision and detail clocks, loads each native window from its fixed horizon and a non-native detail series only from the range, and tells the operator when a within-candle strategy decides slower than the minute it exits on. Also proves modelling caveats land in `modelNotes`, never in the gate-failing `dataWarnings`.
 
 const runBacktest = vi.hoisted(() => vi.fn());
-vi.mock('@app/strategy-backtest', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('@app/strategy-backtest')>();
+// replayPrepared imports runBacktest from the package's own module, so the stub must target that file rather than the package barrel.
+vi.mock('../../../../packages/strategy/backtest/src/run.js', async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
   return { ...orig, runBacktest };
 });
 
@@ -34,6 +35,13 @@ vi.mock('@app/db', async (importOriginal) => {
       },
     },
   };
+});
+
+const cooperativeSpy = vi.hoisted(() => vi.fn());
+vi.mock('../../src/backtest/cooperative-pacing.js', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../../src/backtest/cooperative-pacing.js')>();
+  cooperativeSpy.mockImplementation(orig.cooperativeDataSource);
+  return { ...orig, cooperativeDataSource: cooperativeSpy };
 });
 
 const { runProfileBacktest } = await import('../../src/backtest/backtest-runner.js');
@@ -84,8 +92,9 @@ const withinCandle = {
   capabilities: { ...trailingTrade.capabilities, exitsWithinCandle: true },
 };
 
-function deps(strategy: unknown, toMs: number) {
+function deps(strategy: unknown, toMs: number, cpuShare?: number) {
   return {
+    ...(cpuShare !== undefined ? { cpuShare } : {}),
     db: {},
     getKlines: vi.fn(),
     getSymbolInfo: vi.fn(async (symbol: string) => ({
@@ -113,6 +122,7 @@ interface Captured {
     stream(req: unknown): AsyncIterable<{ readonly interval: string }>;
   };
   readonly request: { readonly intervals: readonly string[] };
+  readonly onBeforeMetrics?: () => Promise<void>;
 }
 
 async function run(
@@ -125,6 +135,7 @@ async function run(
     readonly fromMs?: number;
     readonly toMs?: number;
     readonly spreadBps?: number | null;
+    readonly cpuShare?: number;
   } = {},
 ) {
   const fromMs = opts.fromMs ?? FROM;
@@ -135,7 +146,7 @@ async function run(
     return EMPTY_REPORT;
   });
   const { result } = await runProfileBacktest(
-    deps(strategy, toMs) as never,
+    deps(strategy, toMs, opts.cpuShare) as never,
     {
       params: {
         symbols,
@@ -263,5 +274,20 @@ describe('runProfileBacktest modelling notes', () => {
     const { notes, dataWarnings } = await run(trailingTrade, ['BTCUSDT'], { spreadBps: null });
     expect(dataWarnings.some((w) => w.startsWith('no spread haircut modeled'))).toBe(true);
     expect(notes.some((n) => n.startsWith('no spread haircut modeled'))).toBe(false);
+  });
+});
+
+describe('runProfileBacktest pacing', () => {
+  it('forwards the worker cpuShare to the cooperative data source and yields before metrics', async () => {
+    cooperativeSpy.mockClear();
+    const { captured } = await run(trailingTrade, ['BTCUSDT'], { cpuShare: 0.5 });
+    expect(cooperativeSpy).toHaveBeenCalledTimes(1);
+    expect(cooperativeSpy.mock.calls[0]?.[1]).toEqual({ cpuShare: 0.5 });
+    let otherTaskRan = false;
+    setImmediate(() => {
+      otherTaskRan = true;
+    });
+    await captured.onBeforeMetrics?.();
+    expect(otherTaskRan).toBe(true);
   });
 });

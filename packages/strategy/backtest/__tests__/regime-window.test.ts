@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedWindowAsOf } from '../../src/backtest/replay.js';
+import { closedWindowAsOf } from '../src/replay.js';
 import type { Candle } from '@app/strategy-core';
 
 // Daily candle `i` closes at the end of day i; its close value is String(i) so

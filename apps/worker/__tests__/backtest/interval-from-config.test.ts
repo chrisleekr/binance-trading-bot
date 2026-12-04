@@ -6,8 +6,9 @@ type GetRange = typeof import('@app/db').repo.candles.getRange;
 // Scope: proves the strategy's window comes from its own `config.candleInterval`, the field the live worker keys its feed off, and not `params.strategyInterval`. A disagreement between the two would hand the strategy an empty window with no error.
 
 const runBacktest = vi.hoisted(() => vi.fn());
-vi.mock('@app/strategy-backtest', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('@app/strategy-backtest')>();
+// replayPrepared imports runBacktest from the package's own module, so the stub must target that file rather than the package barrel.
+vi.mock('../../../../packages/strategy/backtest/src/run.js', async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
   return { ...orig, runBacktest };
 });
 
@@ -37,7 +38,7 @@ vi.mock('@app/db', async (importOriginal) => {
 });
 
 const { runProfileBacktest } = await import('../../src/backtest/backtest-runner.js');
-const { readConfigInterval } = await import('../../src/backtest/replay.js');
+const { readConfigInterval } = await import('@app/strategy-backtest');
 const { trailingTrade } = await import('@app/strategy-trailing-trade');
 
 const silentLogger = pino({ level: 'silent' });

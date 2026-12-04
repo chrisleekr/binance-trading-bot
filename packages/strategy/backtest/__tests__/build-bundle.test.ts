@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Candle } from '@app/strategy-core';
 import type { TechnicalsBundleConfig } from '@app/contracts';
-import { buildBundle } from '../../src/backtest/replay.js';
-import { LruSignalCache } from '../../src/backtest/signal-cache.js';
+import { buildBundle } from '../src/replay.js';
+import { LruSignalCache } from '../src/signal-cache.js';
 import {
   prepareTechnicalsRatingWindow,
   TECHNICALS_SOURCE_CANDLE_LIMIT,
-} from '../../src/technicals/rating-window.js';
+} from '../src/rating-window.js';
 
 const MIN = 60_000;
 
