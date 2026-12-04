@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Decimal } from '@app/money';
-import type { Candle, Clock, Decision, ExecutorContext } from '@app/strategy-core';
+import type { Candle, Clock, Decision, TickExecutorContext } from '@app/strategy-core';
 import { BacktestExecutor } from '../src/executor.js';
 import { OhlcvFillModel } from '../src/ohlcv-fill.js';
 import { SYMBOL, SYMBOL_INFO } from './_fixtures.js';
@@ -16,7 +16,7 @@ const bar = (ts: number, low: string, high: string): Candle => ({
   isClosed: true,
 });
 
-const ctxAt = (ms: number): ExecutorContext => {
+const ctxAt = (ms: number): TickExecutorContext => {
   const clock: Clock = { nowMs: () => ms };
   return { userId: 'u', profileId: 'p', clock, strategyName: 'test' };
 };
@@ -79,6 +79,7 @@ describe('BacktestExecutor order history', () => {
     await ex.apply(ctxAt(7_000), {
       type: 'replace-order',
       cancelOrderId: 1,
+      reason: 'trail',
       intent: { symbol: SYMBOL, side: 'BUY', reason: 'grid-buy', clientOrderId: 'g2' },
       params: { type: 'LIMIT', price: '96', quantity: '1' },
     });
@@ -106,6 +107,24 @@ describe('BacktestExecutor order history', () => {
     await ex.apply(ctxAt(0), limitBuy('100', '20'));
     ex.setMarketContext(SYMBOL, new Decimal('100'), bar(60_000, '99', '101'));
     expect(ex.getOrderHistory()).toMatchObject([{ status: 'REJECTED', fills: [] }]);
+  });
+
+  it('expires a partly filled order whose remainder the book refuses, keeping its fill', async () => {
+    const ex = new BacktestExecutor(
+      new OhlcvFillModel({ makerBps: 10, takerBps: 10, slippageBps: 0, volumeCapPct: 50 }),
+      { USDT: '10000' },
+      [{ ...SYMBOL_INFO, filters: { ...SYMBOL_INFO.filters, minNotional: '40' } }],
+      true,
+    );
+    ex.setMarketContext(SYMBOL, new Decimal('100'), bar(0, '99', '101'));
+    await ex.apply(ctxAt(0), limitBuy('100', '0.8'));
+    ex.setMarketContext(SYMBOL, new Decimal('100'), bar(60_000, '99', '101'));
+    expect(ex.getOrderHistory()[0]).toMatchObject({ status: 'PARTIALLY_FILLED' });
+    // The 0.3 remainder is a 30 USDT notional, under the 40 minimum.
+    ex.setMarketContext(SYMBOL, new Decimal('100'), bar(120_000, '99', '101'));
+    const [order] = ex.getOrderHistory();
+    expect(order).toMatchObject({ status: 'EXPIRED', closedTsMs: 120_000 + 59_999 });
+    expect(order?.fills.map((f) => f.qty)).toEqual(['0.5']);
   });
 
   it('keeps nothing unless asked, so a run nobody reads the history of costs nothing', async () => {

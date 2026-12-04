@@ -64,7 +64,8 @@ export interface OrderFill {
   readonly tsMs: number;
 }
 
-export type OrderStatus = 'NEW' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELED' | 'REJECTED';
+export type OrderStatus =
+  'NEW' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELED' | 'REJECTED' | 'EXPIRED';
 
 /**
  * One order's life on the simulated book, kept so a host can show order history the way the live `orders` table does: filled, cancelled and refused orders stay listed after they leave the book. Only written when the executor is built with `recordOrders`, because a long run places many orders and a host that never reads the history should not pay for it.
@@ -511,7 +512,9 @@ export class BacktestExecutor implements Executor {
       // Rejected: leave the reservation released — the funds return to free.
       if (outcome.kind === 'rejected') {
         this.rejected[ord.intent.side].add(symbol);
-        this.close(ord.orderId, 'REJECTED', clock.nowMs());
+        // Binance never reports an order that traded as REJECTED; a partly filled order whose remainder is refused ends EXPIRED.
+        const traded = (this.ledger.get(ord.orderId)?.fills.length ?? 0) > 0;
+        this.close(ord.orderId, traded ? 'EXPIRED' : 'REJECTED', clock.nowMs());
         continue;
       }
       for (const fill of outcome.fills) {
