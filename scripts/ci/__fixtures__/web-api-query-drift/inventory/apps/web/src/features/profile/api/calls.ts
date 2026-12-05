@@ -8,3 +8,5 @@ export const computedMethod = (): Promise<unknown> => fetch('/api/computed', { [
 export const assets = (): Promise<Response> => fetch(`/assets/config.json`);
 export const apiTemplate = (): Promise<Response> => fetch(`/api/tpl`);
 export const assetsDynamic = (name: string): Promise<Response> => fetch(`/assets/${name}`);
+export const dotted = (): Promise<Response> => fetch('/assets/../api/x');
+export const dottedTemplate = (id: string): Promise<Response> => fetch(`/assets/%2E%2E/api/profiles/${id}`);

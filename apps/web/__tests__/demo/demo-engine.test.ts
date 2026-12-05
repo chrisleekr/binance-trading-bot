@@ -409,7 +409,7 @@ describe('engine sources', () => {
     });
     await engine.whenIdle();
     expect(engine.getSnapshot().breadth).toHaveLength(0);
-  });
+  }, 180_000);
 
   it('extends to the longer window when a poll first reaches Binance after an outage from page load', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

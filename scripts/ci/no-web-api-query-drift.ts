@@ -952,10 +952,11 @@ const resolvedPath = (expression: Expression, context: SourceContext): string | 
  */
 const rawFetchPath = (expression: Expression, context: SourceContext): string | null => {
   const node = unwrap(expression);
-  if (
-    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-    !/^\/api(\/|$)/.test(node.text)
-  ) {
+  const literal = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+  const staticText = literal ? node.text : ts.isTemplateExpression(node) ? node.head.text : '';
+  // The URL parser removes dot segments (also percent-encoded), so such a path can still land under /api; it fails closed as unresolved.
+  if (/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(staticText)) return null;
+  if (literal && !/^\/api(\/|$)/.test(node.text)) {
     return 'not-api';
   }
   // A template whose static head already rules out /api cannot become an API path, whatever is interpolated after it.
