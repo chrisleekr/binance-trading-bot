@@ -9,6 +9,6 @@
     "isolatedDeclarations": false,
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/demo/engine/*.json"],
   "exclude": ["dist", "node_modules"]
 }

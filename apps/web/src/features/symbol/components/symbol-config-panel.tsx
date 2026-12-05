@@ -183,6 +183,7 @@ export function SymbolConfigPanel({
                 account={account}
                 quoteAsset={dashboard.data?.quoteAsset}
                 filters={filters}
+                inheritedConfig={(profile.data.config ?? {}) as Record<string, unknown>}
               />
             }
           />

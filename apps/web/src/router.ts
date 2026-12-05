@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { createRouter } from '@tanstack/react-router';
+import { createHashHistory, createRouter } from '@tanstack/react-router';
 
 import { accountRoute } from '@/features/account/routes/account';
 import { accountNewRoute } from '@/features/account/routes/account.new';
@@ -79,6 +79,8 @@ const routeTree = rootRoute.addChildren([
 // keeps the type accurate without forcing module-load-time construction.
 export const router = createRouter({
   routeTree,
+  // Hash routing because the static host owns the 404 page, so deep links cannot fall back to index.html.
+  ...(import.meta.env.MODE === 'demo' ? { history: createHashHistory() } : {}),
   context: { queryClient: undefined as unknown as QueryClient },
   defaultPreload: 'intent',
   // A navigation keeps the previous route on screen until the destination's

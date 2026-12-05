@@ -1,3 +1,4 @@
+import { LIVE_DEMO_DENIED_ROUTES } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { DI } from '../../src/di.js';
 import { authRouter } from '../../src/routes/auth.js';
@@ -23,40 +24,6 @@ interface MountedRoute {
   readonly path: string;
   readonly handler: unknown;
 }
-
-const DEMO_GUARD_CONTRACT = [
-  'ALL /api/account/ai-provider',
-  'ALL /api/account/ai-provider/test',
-  'ALL /api/account/ops-notify',
-  'ALL /api/accounts/:accountId/api-key',
-  'ALL /api/accounts/:accountId/profiles/:profileId/notify-providers/*',
-  'ALL /api/auth/agent-access/*',
-  'ALL /api/auth/callback/*',
-  'ALL /api/auth/change-password',
-  'ALL /api/auth/password',
-  'ALL /api/auth/security-events',
-  'ALL /api/auth/security-settings',
-  'ALL /api/auth/sessions',
-  'ALL /api/auth/sessions/*',
-  'ALL /api/auth/sign-in/*',
-  'ALL /api/auth/sign-out',
-  'ALL /api/auth/sign-out-everywhere',
-  'ALL /api/auth/sign-up',
-  'ALL /api/auth/sign-up/*',
-  'ALL /api/auth/single-sign-on/*',
-  'ALL /api/backup',
-  'ALL /api/backup/config',
-  'ALL /api/restore',
-  'PATCH /api/retention-config',
-  'PATCH /api/accounts/:accountId',
-  'DELETE /api/accounts/:accountId',
-  'POST /api/accounts',
-  'POST /api/accounts/:accountId/profiles/:profileId/backtests/:runId/advisor/:variant',
-  'POST /api/accounts/:accountId/profiles/:profileId/backtests/:runId/advisor/manual',
-  'POST /api/accounts/:accountId/profiles/:profileId/diagnosis/runs',
-  'POST /api/accounts/:accountId/profiles/:profileId/reconcile-fees',
-  'POST /api/accounts/:accountId/profiles/:profileId/symbols/:symbol/trade-archive-backfill',
-] as const;
 
 const PUBLIC_ROUTES_WITH_SENSITIVE_NAMES = new Set([
   'GET /api/accounts/:accountId/profiles/:profileId/notify-providers',
@@ -210,7 +177,7 @@ describe('mounted live-demo guard topology', () => {
       .map(signature)
       .sort();
 
-    expect(guarded).toEqual([...DEMO_GUARD_CONTRACT].sort());
+    expect(guarded).toEqual([...LIVE_DEMO_DENIED_ROUTES].sort());
   });
 
   it('independently rejects sensitive routes missing a guard', () => {

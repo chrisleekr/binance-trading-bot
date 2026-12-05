@@ -52,6 +52,8 @@ const READ_EXCLUSIONS = new Map([
   ["BINANCE_MARKET_WS_URL", new Set(["packages/binance/src/endpoints.ts"])],
   ["BINANCE_USER_WS_URL", new Set(["packages/binance/src/endpoints.ts"])],
   ["COVERAGE_LANE", new Set(["apps/web/vitest.config.ts"])],
+  // Vite build mode selects the backendless demo build; it is not an operator setting.
+  ["MODE", new Set(["apps/web/src/main.tsx", "apps/web/src/router.ts", "apps/web/src/app/demo-banner.tsx"])],
 ]);
 const DYNAMIC_READ_EXCLUSIONS = new Set(["packages/core/src/env/load-env.ts"]);
 

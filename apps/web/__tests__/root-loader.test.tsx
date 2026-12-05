@@ -85,6 +85,29 @@ describe('resolveOnboardingRedirect', () => {
     expect(await resolveOnboardingRedirect(queryClient, '/onboarding')).toBe('/login');
   });
 
+  it('sends a demo visitor from the sign-in pages to the dashboard and leaves every other path alone', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ masterExists: true, demoMode: true })),
+    );
+    const queryClient = createQueryClient();
+    for (const path of ['/login', '/onboarding', '/consent']) {
+      expect(await resolveOnboardingRedirect(queryClient, path)).toBe('/');
+    }
+    expect(await resolveOnboardingRedirect(queryClient, '/')).toBeNull();
+    expect(await resolveOnboardingRedirect(queryClient, '/settings/security')).toBeNull();
+  });
+
+  it('sends a demo with no operator yet to set-up, so a 401 cannot bounce between / and /login', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ masterExists: false, demoMode: true })),
+    );
+    const queryClient = createQueryClient();
+    expect(await resolveOnboardingRedirect(queryClient, '/login')).toBe('/onboarding');
+    expect(await resolveOnboardingRedirect(queryClient, '/onboarding')).toBeNull();
+  });
+
   it('returns null on the happy paths', async () => {
     vi.stubGlobal(
       'fetch',
