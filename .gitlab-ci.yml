@@ -304,6 +304,13 @@ browser-bootstrap:
     - export PATH="$BUN_INSTALL/bin:$PATH"
     - bash scripts/ci/test-e2e.sh
 
+# Backendless browser demo gate: the default build must not contain the demo backend, and the demo build must walk home, profile and symbol pages without an unhandled call, a schema failure or a server error. Reuses `browser-bootstrap` (image, Bun pin, cache, bootstrap) so it adds no second Bun pin site; only the script differs.
+demo-build:
+  extends: browser-bootstrap
+  script:
+    - export PATH="$BUN_INSTALL/bin:$PATH"
+    - bash scripts/ci/test-demo.sh
+
 # Required application gate: one hermetic sign-in + profile-dashboard journey
 # against a real ROLE=all stack. Same Playwright image as `browser-bootstrap`
 # (browser binaries and the @app/e2e playwright version move in lockstep), plus
@@ -398,6 +405,7 @@ docker-build:
     - worker-integration
     - db-isolation
     - browser-bootstrap
+    - demo-build
     - app-e2e
     - coverage-merge
   # A push image build must run to completion, not be cancelled mid-push by a

@@ -313,6 +313,30 @@ jobs:
         env:
           HOME: /root
 
+  # Backendless browser demo gate: the default build must not contain the demo backend, and the demo build must walk home, profile and symbol pages without an unhandled call, a schema failure or a server error. Same container and setup as browser-bootstrap.
+  demo-build:
+    name: demo-build
+    runs-on: ubuntu-26.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install unzip
+        run: apt-get update && apt-get install -y --no-install-recommends unzip
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bash scripts/ci/bootstrap.sh
+      # Same HOME override as browser-bootstrap.
+      - run: bash scripts/ci/test-demo.sh
+        env:
+          HOME: /root
+
   # Required application gate: one hermetic sign-in + profile-dashboard journey
   # against a real ROLE=all stack. Same Playwright image as browser-bootstrap so
   # browsers stay in lockstep, and the same moving service tags as the other
@@ -394,6 +418,7 @@ jobs:
         worker-integration,
         db-isolation,
         browser-bootstrap,
+        demo-build,
         app-e2e,
         coverage-merge,
       ]

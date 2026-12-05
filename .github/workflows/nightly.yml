@@ -63,6 +63,33 @@ jobs:
           BINANCE_TESTNET_API_SECRET: ${{ secrets.BINANCE_TESTNET_API_SECRET }}
         run: bash scripts/ci/test-e2e.sh
 
+  # The CI demo lane stubs Binance, so only a run against the deployed Pages demo and real Binance can see a bad deploy or a Binance API, CORS or regional change that breaks every visitor.
+  live-demo:
+    name: live-demo
+    runs-on: ubuntu-26.04
+    # Only reads the repo and walks a public page; the workflow's issue-write grant belongs to open-issue-on-failure.
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The job never runs git after checkout, so the token left on disk is pure exposure.
+          persist-credentials: false
+      - name: Install unzip
+        run: apt-get update && apt-get install -y --no-install-recommends unzip
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bash scripts/ci/bootstrap.sh
+      - name: Walk the deployed demo
+        working-directory: e2e
+        env:
+          # Same reason as testnet-e2e: the mounted home belongs to the host runner uid.
+          HOME: /root
+        run: bun x playwright test -c playwright.demo-live.config.ts
+
   # Standing advisory check. Renovate opens security PRs on its own, but it cannot for a dependency held below a known-bad version by an `allowedVersions` ceiling — it filters the fixed release out and says nothing. This job is what makes that case audible: `bun audit` reads the lockfile directly and ignores every Renovate rule.
   audit:
     name: audit
@@ -90,14 +117,15 @@ jobs:
   # set so a re-fail is visible without spawning a duplicate issue.
   open-issue-on-failure:
     name: open-issue-on-failure
-    needs: [testnet-e2e, audit]
-    if: ${{ always() && (needs.testnet-e2e.result == 'failure' || needs.audit.result == 'failure') }}
+    needs: [testnet-e2e, audit, live-demo]
+    if: ${{ always() && (needs.testnet-e2e.result == 'failure' || needs.audit.result == 'failure' || needs.live-demo.result == 'failure') }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/github-script@v9
         env:
           TESTNET_RESULT: ${{ needs.testnet-e2e.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
+          LIVE_DEMO_RESULT: ${{ needs.live-demo.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -106,6 +134,7 @@ jobs:
             const failing = [];
             if (process.env.TESTNET_RESULT === 'failure') failing.push('testnet-e2e');
             if (process.env.AUDIT_RESULT === 'failure') failing.push('audit');
+            if (process.env.LIVE_DEMO_RESULT === 'failure') failing.push('live-demo');
             const title = `nightly drift ${today}`;
             const body = [
               `Nightly run on ${today} surfaced drift in: **${failing.join(', ')}**.`,
@@ -114,6 +143,7 @@ jobs:
               ``,
               `Triage:`,
               `- testnet-e2e failures usually mean Binance protocol or symbol-info drift.`,
+              `- live-demo failures mean the deployed browser demo at /demo/ breaks for visitors: a bad Pages deploy, or a Binance public API, CORS or regional change.`,
               `- audit covers two steps, so read the log before concluding: \`bun install --frozen-lockfile\` fails on lockfile drift, while \`bun audit\` fails on a new high/critical advisory. For an advisory, Renovate normally opens the fix PR itself; if it has not, the package is likely held by an \`allowedVersions\` ceiling in renovate.json.`,
               ``,
               `_Auto-opened by .github/workflows/nightly.yml._`,

@@ -6,18 +6,15 @@ on:
       - docs/**
       - mkdocs.yml
       - .github/workflows/docs.yml
+      - apps/web/**
+      - packages/**
   push:
     branches: [main]
   workflow_dispatch:
 
-# GitHub Pages deploy — uses the built-in GITHUB_TOKEN; no PAT.
+# The build job runs npm code (bun install, vite build), so it gets a read-only token; only deploy holds the Pages and OIDC grants.
 permissions:
   contents: read
-  pages: write
-  id-token: write
-  # deploy-pages reads the run's artifact via the Actions API; upstream
-  # documents this as required from v4 on.
-  actions: read
 
 concurrency:
   group: docs-${{ github.ref }}
@@ -43,6 +40,15 @@ jobs:
       - name: Build site
         run: uv run mkdocs build --strict
 
+      # The demo is the real web app with an in-browser fake API, so it ships as a subpath of the docs site. Built after mkdocs so mkdocs cannot clean it out of site/.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - name: Build demo into the Pages artifact
+        working-directory: apps/web
+        run: bun run build:demo --base /binance-trading-bot/demo/ --outDir ../../site/demo
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site/
@@ -56,6 +62,11 @@ jobs:
     # no failing step and no log, because nothing ran. Pull requests keep the
     # build job, which is the part that validates `mkdocs build --strict`.
     if: github.ref == 'refs/heads/main'
+    # GitHub Pages deploy uses the built-in GITHUB_TOKEN, no PAT. deploy-pages reads the run's artifact through the Actions API, which upstream documents as required from v4 on.
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
     runs-on: ubuntu-26.04
     environment:
       name: github-pages
