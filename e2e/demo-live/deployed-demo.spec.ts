@@ -28,7 +28,7 @@ test('the deployed demo opens on the dashboard with no demo failure', async ({ p
     .poll(async () => (await cards.allInnerTexts()).join(' '), { timeout: 60_000 })
     .toMatch(/[1-9]\d* (pos|orders)/);
   await page.waitForLoadState('networkidle');
-  // The banner reads "live prices" until the engine reports a frozen snapshot, so this is checked only after the cards have filled from a loaded market. A silent fallback to the bundled candles fails here.
+  // The banner names no price source until the engine reports one, so this is checked only after the cards have filled from a loaded market. A silent fallback to the bundled candles fails here.
   await expect(page.getByTestId('demo-banner')).toHaveText('Read-only demo · live prices');
 
   await expect(page.locator('body')).not.toContainText(DEMO_FAILURE);
