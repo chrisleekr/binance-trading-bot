@@ -42,6 +42,9 @@ bash "$(dirname "$0")/no-phantom-env-var.sh"
 # Web query keys are an HTTP contract: require canonical apiFetch and apiDownloadUrl forms, then compare their static keys with mounted OpenAPI operations.
 bash "$(dirname "$0")/no-web-api-query-drift.selftest.sh"
 env -u GUARD_ROOT bun "$(dirname "$0")/no-web-api-query-drift.ts"
+# The browser demo answers every call the web app makes; a new call fails here until the demo handles, denies, or explicitly declines it.
+bash "$(dirname "$0")/no-unmocked-demo-route.selftest.sh"
+env -u GUARD_ROOT bun "$(dirname "$0")/no-unmocked-demo-route.ts"
 bash "$(dirname "$0")/no-invalid-mermaid.selftest.sh"
 bash "$(dirname "$0")/no-invalid-mermaid.sh"
 bash "$(dirname "$0")/no-busybox-incompatible-grep.selftest.sh"

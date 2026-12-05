@@ -89,6 +89,7 @@ plugins:
 # the contributor reference (architecture, extending, design).
 nav:
   - Home: index.md
+  - Try the demo: https://chrisleekr.github.io/binance-trading-bot/demo/
   - Get started:
       - Overview: get-started/index.md
       - Install & deploy: get-started/install.md
@@ -156,6 +157,7 @@ nav:
       - Contributing:
           - Coding rules: contributing/coding-rules.md
           - Backtesting internals: contributing/backtesting-internals.md
+          - Browser demo: contributing/demo.md
       - Design:
           - Index: design/index.md
           - UI interaction guidelines: design/ui-interaction-guidelines.md

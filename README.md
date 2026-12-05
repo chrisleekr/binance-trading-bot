@@ -4,7 +4,7 @@
 
 **Automated Binance trading bot with pluggable strategies, historical backtesting, and a live dashboard.**<br/> Self-hosted. Multiple strategy profiles: grid, momentum, or rebalancing.
 
-[Documentation](https://chrisleekr.github.io/binance-trading-bot) · [Quick start](#quick-start-development) · [Deploy](deploy/README.md) · [Strategies](https://chrisleekr.github.io/binance-trading-bot/concepts/strategies/)
+[**Try the demo**](https://chrisleekr.github.io/binance-trading-bot/demo/) · [Documentation](https://chrisleekr.github.io/binance-trading-bot) · [Quick start](#quick-start-development) · [Deploy](deploy/README.md) · [Strategies](https://chrisleekr.github.io/binance-trading-bot/concepts/strategies/)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/chrisleekr/binance-trading-bot/ci.yml?branch=main&label=CI)](https://github.com/chrisleekr/binance-trading-bot/actions/workflows/ci.yml) [![Docs](https://img.shields.io/github/actions/workflow/status/chrisleekr/binance-trading-bot/docs.yml?branch=main&label=docs)](https://chrisleekr.github.io/binance-trading-bot) [![Release](https://img.shields.io/github/v/release/chrisleekr/binance-trading-bot?sort=semver)](https://github.com/chrisleekr/binance-trading-bot/releases) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
@@ -13,6 +13,10 @@
 <img src="docs/assets/readme/dashboard.png" alt="Dashboard showing open positions, open orders, market trend and the monitored symbol table" width="900" />
 
 </div>
+
+<!-- prettier-ignore -->
+> [!TIP]
+> **[Try the demo in your browser](https://chrisleekr.github.io/binance-trading-bot/demo/).** It is the real web app replaying the bundled strategies on recent Binance prices. No sign-in, no install, read-only, and it never places an order.
 
 <!-- prettier-ignore -->
 > [!WARNING]
