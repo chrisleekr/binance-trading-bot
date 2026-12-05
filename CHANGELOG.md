@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/chrisleekr/binance-trading-bot/compare/v1.12.1...v1.13.0) (2026-12-05)
+
+
+### Features
+
+* **web:** run the web app as a read-only browser demo ([#846](https://github.com/chrisleekr/binance-trading-bot/issues/846)) ([b939ec7](https://github.com/chrisleekr/binance-trading-bot/commit/b939ec733fd83d4b3d008540c1b70457d472dd49))
+
 ## [1.12.1](https://github.com/chrisleekr/binance-trading-bot/compare/v1.12.0...v1.12.1) (2026-12-02)
 
 
