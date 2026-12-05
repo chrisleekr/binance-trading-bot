@@ -9,7 +9,7 @@ import { isCandleInterval } from '@app/strategy-core';
 import type { TriggerEvent } from '@app/strategy-core';
 import { Decimal } from '@app/money';
 import type { TickJobData } from 'queues/job-payloads.js';
-import { feedIntervals } from 'market-data/feed-intervals.js';
+import { feedIntervals } from '@app/strategy-backtest';
 
 /**
  * The per-tick candle-load set: the interval windows a tick reads. Identical to

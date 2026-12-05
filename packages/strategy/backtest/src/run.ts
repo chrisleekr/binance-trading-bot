@@ -9,6 +9,7 @@ import type {
   MetricEntry,
   PositionStateAdapter,
   PositionView,
+  AccountSnapshot,
   Strategy,
   SymbolInfo,
   TickInput,
@@ -16,7 +17,12 @@ import type {
 import { SyntheticClock } from './clock.js';
 import { createSnapshotComputer } from './snapshot-computer.js';
 import { SeededRng } from './rng.js';
-import { BacktestExecutor, type DrainedFill } from './executor.js';
+import {
+  BacktestExecutor,
+  type DrainedFill,
+  type OrderRecord,
+  type RestingOrder,
+} from './executor.js';
 import { computeMetrics } from './metrics.js';
 import type {
   BacktestReport,
@@ -78,6 +84,18 @@ export function canonicalSymbols(symbols: readonly string[]): readonly string[] 
   return sorted;
 }
 
+/** The executor and strategy state as the replay loop leaves them. */
+export interface BacktestFinalState {
+  /** Per-symbol strategy state, keyed by symbol. */
+  readonly states: ReadonlyMap<string, unknown>;
+  /** Orders still resting on the shared book, with the intent each was placed under. */
+  readonly restingOrders: readonly RestingOrder[];
+  /** Every order that rested, in placement order, with its status and fills; filled and cancelled orders stay listed after they leave the book. */
+  readonly orders: readonly OrderRecord[];
+  /** Free and locked balance per asset. */
+  readonly balances: AccountSnapshot;
+}
+
 export interface RunBacktestOptions<C, S, B extends Readonly<Record<string, unknown>>> {
   readonly strategy: Strategy<C, S, B>;
   readonly config: C;
@@ -132,6 +150,8 @@ export interface RunBacktestOptions<C, S, B extends Readonly<Record<string, unkn
    * result. The engine only awaits the injected function; it does no I/O itself.
    */
   readonly onBeforeMetrics?: () => void | Promise<void>;
+  /** Called once after the replay loop and before metrics, so a host can show where the run ended (live-like positions, resting orders, balances). Read-only and absent by default: the report is unchanged either way. */
+  readonly onFinalState?: (final: BacktestFinalState) => void;
   /**
    * Separates when the strategy is called from when fills and marks are processed. The stream then carries detail candles: every frame marks prices, evaluates resting orders and values the portfolio, and only a frame closing on a whole multiple of `intervalMs` calls the strategy. Frames outside `[request.fromMs, request.toMs)` are ignored, so warm-up can never trade. Absent, every streamed candle is a decision and warm-up is `startupCandleCount`.
    */
@@ -178,7 +198,13 @@ export async function runBacktest<C, S, B extends Readonly<Record<string, unknow
 
   const clock = new SyntheticClock(request.fromMs);
   const rng = new SeededRng(opts.seed ?? 0);
-  const executor = new BacktestExecutor(fillModel, opts.initialBalances, opts.symbolInfos);
+  // Only a host that reads the final state gets the order history; the worker's backtests do not, so they keep no per-order record.
+  const executor = new BacktestExecutor(
+    fillModel,
+    opts.initialBalances,
+    opts.symbolInfos,
+    opts.onFinalState !== undefined,
+  );
 
   const symbolInfos = new Map(opts.symbolInfos.map((i) => [i.symbol, i]));
   const intervalOf = new Map<string, CandleInterval>();
@@ -539,6 +565,13 @@ export async function runBacktest<C, S, B extends Readonly<Record<string, unknow
     frame.push(tick);
   }
   if (frame.length > 0) await processFrame(frame, lastCloseMs);
+
+  opts.onFinalState?.({
+    states,
+    restingOrders: executor.getRestingOrders(),
+    orders: executor.getOrderHistory(),
+    balances: executor.snapshotAccount(),
+  });
 
   // No candle ever streamed → no opening mark; report a flat empty run.
   const start = startingBalance ?? ZERO;

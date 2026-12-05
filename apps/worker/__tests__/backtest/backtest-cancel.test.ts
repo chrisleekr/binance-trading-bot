@@ -8,8 +8,9 @@ type GetRange = typeof import('@app/db').repo.candles.getRange;
 // and the Postgres reads are mocked away so the test exercises only the
 // cancellation seam, not the heavy data path.
 const runBacktest = vi.hoisted(() => vi.fn());
-vi.mock('@app/strategy-backtest', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('@app/strategy-backtest')>();
+// replayPrepared imports runBacktest from the package's own module, so the stub must target that file rather than the package barrel.
+vi.mock('../../../../packages/strategy/backtest/src/run.js', async (importOriginal) => {
+  const orig = await importOriginal<Record<string, unknown>>();
   return { ...orig, runBacktest };
 });
 
@@ -39,7 +40,7 @@ vi.mock('@app/db', async (importOriginal) => {
 });
 
 const { runProfileBacktest } = await import('../../src/backtest/backtest-runner.js');
-const { BacktestCancelledError } = await import('../../src/backtest/replay.js');
+const { BacktestCancelledError } = await import('@app/strategy-backtest');
 const { backfillCandles } = await import('../../src/backtest/candle-backfill.js');
 
 const silentLogger = pino({ level: 'silent' });

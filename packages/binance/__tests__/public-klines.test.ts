@@ -37,6 +37,29 @@ const baseDeps = (fetchImpl: typeof globalThis.fetch, nowMs = 5_000) => ({
 
 const req = { baseUrl: 'https://api.binance.com', symbol: 'BTCUSDT', interval: '1h', limit: 251 };
 
+describe('fetchClosedKlines request URL', () => {
+  const urlFor = async (request: Parameters<typeof fetchClosedKlines>[0]): Promise<string> => {
+    const fetchImpl = vi.fn(async () => okResponse([]));
+    await fetchClosedKlines(request, baseDeps(fetchImpl as unknown as typeof globalThis.fetch));
+    return (fetchImpl.mock.calls[0] as unknown as [string])[0];
+  };
+
+  it('is exactly the newest-limit URL when no time bounds are given', async () => {
+    expect(await urlFor(req)).toBe(
+      'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=251',
+    );
+  });
+
+  it('appends startTime and endTime only when present', async () => {
+    expect(await urlFor({ ...req, startTimeMs: 10, endTimeMs: 20 })).toBe(
+      'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=251&startTime=10&endTime=20',
+    );
+    expect(await urlFor({ ...req, startTimeMs: 0 })).toBe(
+      'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=251&startTime=0',
+    );
+  });
+});
+
 describe('fetchClosedKlines', () => {
   it('decodes closed rows and drops the still-forming bar', async () => {
     const fetchImpl = vi.fn(async () =>

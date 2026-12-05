@@ -33,7 +33,7 @@ interface MarketContext {
  * time its symbol's market context advances. `params.quantity` shrinks as
  * partial fills reduce the outstanding amount.
  */
-interface RestingOrder {
+export interface RestingOrder {
   readonly orderId: number;
   readonly symbol: string;
   readonly intent: OrderIntent;
@@ -53,6 +53,34 @@ interface RestingOrder {
   readonly filledQty: Decimal;
   /** A stop-limit whose stop an earlier evaluation reached; passed back to the fill model, since Binance never disarms a triggered stop. */
   readonly armed?: boolean;
+}
+
+/** One execution of an order, the shape the wire trade list carries. */
+export interface OrderFill {
+  readonly price: string;
+  readonly qty: string;
+  /** Commission in the quote asset, as the wire trade list carries it. */
+  readonly feeQuote: string;
+  readonly tsMs: number;
+}
+
+export type OrderStatus =
+  'NEW' | 'PARTIALLY_FILLED' | 'FILLED' | 'CANCELED' | 'REJECTED' | 'EXPIRED';
+
+/**
+ * One order's life on the simulated book, kept so a host can show order history the way the live `orders` table does: filled, cancelled and refused orders stay listed after they leave the book. Only written when the executor is built with `recordOrders`, because a long run places many orders and a host that never reads the history should not pay for it.
+ */
+export interface OrderRecord {
+  readonly orderId: number;
+  readonly symbol: string;
+  readonly intent: OrderIntent;
+  /** The parameters as placed; `quantity` stays the original amount while the live order's shrinks. */
+  readonly params: OrderParams;
+  readonly placedTsMs: number;
+  status: OrderStatus;
+  readonly fills: OrderFill[];
+  /** When the order left the book (filled, cancelled or refused), or null while it rests. */
+  closedTsMs: number | null;
 }
 
 /**
@@ -109,11 +137,20 @@ export class BacktestExecutor implements Executor {
   // Symbols whose order the fill model refused since the last drain, per side. Live discards the tick's state when its order never executes; the run loop needs this to do the same.
   private readonly rejected: Record<OrderSide, Set<string>> = { BUY: new Set(), SELL: new Set() };
   private nextOrderId = 1;
+  // Every order that rested, in placement order, when `recordOrders` is on; the record is also the lookup by id.
+  private readonly ledger = new Map<number, OrderRecord>();
 
+  /**
+   * @param fillModel - Decides when and at what price an order fills.
+   * @param initialBalances - Opening free balances keyed by asset, as decimal-strings.
+   * @param symbolInfos - Exchange filters for every symbol the run trades.
+   * @param recordOrders - Keep every order's life for {@link getOrderHistory}; off by default so a run nobody reads the history of costs nothing.
+   */
   constructor(
     private readonly fillModel: FillModel,
     initialBalances: Readonly<Record<string, string>>,
     symbolInfos: readonly SymbolInfo[],
+    private readonly recordOrders = false,
   ) {
     for (const [asset, free] of Object.entries(initialBalances)) {
       this.balances.set(asset, { free: new Decimal(free), locked: new Decimal(0) });
@@ -204,6 +241,22 @@ export class BacktestExecutor implements Executor {
     }));
   }
 
+  /**
+   * The raw book, including each order's intent, which {@link openOrders} drops because the strategy contract has no field for it.
+   *
+   * @returns Every currently resting order, with intent.
+   */
+  getRestingOrders(): readonly RestingOrder[] {
+    return this.restingOrders;
+  }
+
+  /**
+   * @returns Every order that rested, in placement order; empty unless the executor was built with `recordOrders`. Orders an immediate-fill model executes at placement never rest, so they are not listed.
+   */
+  getOrderHistory(): readonly OrderRecord[] {
+    return [...this.ledger.values()];
+  }
+
   getTrades(): readonly BacktestTrade[] {
     return this.trades;
   }
@@ -270,7 +323,10 @@ export class BacktestExecutor implements Executor {
         return { ok: true };
       case 'cancel-order': {
         const cancelled = this.restingOrders.find((o) => o.orderId === decision.orderId);
-        if (cancelled) this.unlock(cancelled.reservedAsset, cancelled.reservedAmount);
+        if (cancelled) {
+          this.unlock(cancelled.reservedAsset, cancelled.reservedAmount);
+          this.close(cancelled.orderId, 'CANCELED', ctx.clock.nowMs());
+        }
         this.restingOrders = this.restingOrders.filter((o) => o.orderId !== decision.orderId);
         return { ok: true };
       }
@@ -285,7 +341,10 @@ export class BacktestExecutor implements Executor {
             reason: `replace-order: order ${decision.cancelOrderId} rests on ${cancelled.symbol}, not ${decision.intent.symbol}`,
           };
         }
-        if (cancelled) this.unlock(cancelled.reservedAsset, cancelled.reservedAmount);
+        if (cancelled) {
+          this.unlock(cancelled.reservedAsset, cancelled.reservedAmount);
+          this.close(cancelled.orderId, 'CANCELED', ctx.clock.nowMs());
+        }
         this.restingOrders = this.restingOrders.filter((o) => o.orderId !== decision.cancelOrderId);
         return this.placeOrder(ctx, {
           type: 'place-order',
@@ -375,8 +434,21 @@ export class BacktestExecutor implements Executor {
     // (see OhlcvFillModel.canFundAtOrderPrice), not partial-filled.
     const { asset, amount } = this.fillModel.reserve({ intent, params, symbolInfo });
     const reservedAmount = this.lockUpTo(asset, amount);
+    const orderId = this.nextOrderId++;
+    if (this.recordOrders) {
+      this.ledger.set(orderId, {
+        orderId,
+        symbol: intent.symbol,
+        intent,
+        params,
+        placedTsMs,
+        status: 'NEW',
+        fills: [],
+        closedTsMs: null,
+      });
+    }
     this.restingOrders.push({
-      orderId: this.nextOrderId++,
+      orderId,
       symbol: intent.symbol,
       intent,
       params,
@@ -440,12 +512,24 @@ export class BacktestExecutor implements Executor {
       // Rejected: leave the reservation released — the funds return to free.
       if (outcome.kind === 'rejected') {
         this.rejected[ord.intent.side].add(symbol);
+        // Binance never reports an order that traded as REJECTED; a partly filled order whose remainder is refused ends EXPIRED.
+        const traded = (this.ledger.get(ord.orderId)?.fills.length ?? 0) > 0;
+        this.close(ord.orderId, traded ? 'EXPIRED' : 'REJECTED', clock.nowMs());
         continue;
       }
       for (const fill of outcome.fills) {
-        this.applyFill(ord.intent.side, ord.intent.reason, symbolInfo, fill);
+        const trade = this.applyFill(ord.intent.side, ord.intent.reason, symbolInfo, fill);
+        this.ledger.get(ord.orderId)?.fills.push({
+          price: trade.price,
+          qty: trade.qty,
+          feeQuote: trade.feeQuote,
+          tsMs: trade.tsMs,
+        });
       }
+      if (outcome.kind === 'filled') this.close(ord.orderId, 'FILLED', clock.nowMs());
       if (outcome.kind === 'partial') {
+        const record = this.ledger.get(ord.orderId);
+        if (record) record.status = 'PARTIALLY_FILLED';
         // Re-rest the remainder with a fresh reservation for the reduced qty, and
         // accumulate the just-filled amount so `executedQty` reflects it.
         const params = { ...ord.params, quantity: outcome.remainingQty.toString() };
@@ -476,7 +560,7 @@ export class BacktestExecutor implements Executor {
     reason: BacktestTrade['reason'],
     symbolInfo: SymbolInfo,
     fill: Fill,
-  ): void {
+  ): BacktestTrade {
     const notional = fill.price.mul(fill.qty);
     const fee = notional.mul(fill.feeBps).div(BPS);
     const quote = this.balanceOf(symbolInfo.quoteAsset);
@@ -490,7 +574,7 @@ export class BacktestExecutor implements Executor {
       quote.free = quote.free.add(notional.sub(fee));
     }
 
-    this.trades.push({
+    const trade: BacktestTrade = {
       symbol: symbolInfo.symbol,
       side,
       reason,
@@ -498,8 +582,18 @@ export class BacktestExecutor implements Executor {
       qty: fill.qty.toString(),
       feeQuote: fee.toString(),
       tsMs: fill.tsMs,
-    });
+    };
+    this.trades.push(trade);
     this.pendingFills.push({ symbol: symbolInfo.symbol, side, price: fill.price, qty: fill.qty });
+    return trade;
+  }
+
+  /** Marks a recorded order as having left the book; a no-op for an unrecorded or immediate-fill order. */
+  private close(orderId: number, status: OrderStatus, atMs: number): void {
+    const record = this.ledger.get(orderId);
+    if (!record) return;
+    record.status = status;
+    record.closedTsMs = atMs;
   }
 
   private balanceOf(asset: string): MutableBalance {

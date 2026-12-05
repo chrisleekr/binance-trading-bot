@@ -2,7 +2,7 @@ import type { Candle, SymbolInfo } from '@app/strategy-core';
 import { TTConfigSchema, trailingTrade } from '@app/strategy-trailing-trade';
 import { describe, expect, it } from 'vitest';
 
-import { orderFeasibilityWarnings } from '../../src/backtest/order-feasibility-warnings.js';
+import { orderFeasibilityWarnings } from '../src/order-feasibility-warnings.js';
 
 const filters = {
   minNotional: '10',

@@ -10,8 +10,8 @@ The equity and drawdown curves render with **lightweight-charts** area series (`
 
 The in-repo packages are the source of truth for everything the feature pages describe:
 
-- `packages/strategy/backtest/` — the pure engine: `runBacktest`, the `BacktestExecutor`, the fill models, and the metrics.
-- `apps/worker/src/backtest/` — orchestration: candle backfill + the runner that maps a profile to an engine run.
+- `packages/strategy/backtest/` — the pure engine: `runBacktest`, the `BacktestExecutor`, the fill models, and the metrics. It also holds `replayPrepared` (`replay.ts`), the rating window (`rating-window.ts`), `feedIntervals`, the signal cache, bundle building (`buildBundle`), and the feasibility and data-coverage warnings (`orderFeasibilityWarnings`, `dataCoverageWarnings`), so code outside the worker replays with the same engine.
+- `apps/worker/src/backtest/` — orchestration: candle backfill, the runner that maps a profile to an engine run (`backtest-runner.ts`), and cooperative pacing.
 - `apps/api/src/routes/backtests.ts` — enqueue + poll.
 - `apps/web/src/features/backtest/` — the launch form and results view.
 

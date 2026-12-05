@@ -1,18 +1,18 @@
+import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import type { BacktestParams, BacktestProgressUpdate, BacktestResult } from '@app/contracts';
 import { repo, type Database } from '@app/db';
 import type { BinanceRestClient } from '@app/binance';
 import type { AnyStrategy, Candle, StrategyRegistry, SymbolInfo } from '@app/strategy-core';
-import { canonicalSymbols } from '@app/strategy-backtest';
-import { backfillCandles } from './candle-backfill.js';
 import {
   BacktestCancelledError,
-  replayIntervalMs,
-  replayIntervals,
+  canonicalSymbols,
   replayPrepared,
+  replaySeriesStarts,
   sharedQuoteAsset,
-} from './replay.js';
-import { TECHNICALS_SOURCE_CANDLE_LIMIT } from 'technicals/rating-window.js';
+} from '@app/strategy-backtest';
+import { backfillCandles } from './candle-backfill.js';
+import { cooperativeDataSource } from './cooperative-pacing.js';
 
 export interface BacktestRunnerDeps {
   readonly db: Database;
@@ -78,14 +78,7 @@ export async function runProfileBacktest(
   const symbolInfos = await Promise.all(symbols.map((s) => deps.getSymbolInfo(s)));
   sharedQuoteAsset(symbolInfos);
 
-  const { nativeIntervals, detailInterval } = replayIntervals(config, params);
-  const fromMsOf = new Map<string, number>([[detailInterval, params.fromMs]]);
-  for (const interval of nativeIntervals) {
-    fromMsOf.set(
-      interval,
-      params.fromMs - TECHNICALS_SOURCE_CANDLE_LIMIT * replayIntervalMs(interval),
-    );
-  }
+  const fromMsOf = replaySeriesStarts(config, params);
 
   const candlesByKey = new Map<string, Candle[]>();
   for (const symbol of symbols) {
@@ -123,7 +116,13 @@ export async function runProfileBacktest(
     symbolInfos,
     candlesByKey,
     buildId: deps.buildId,
-    ...(deps.cpuShare !== undefined ? { cpuShare: deps.cpuShare } : {}),
+    createHash: () => {
+      const h = createHash('sha256');
+      return { update: (text) => void h.update(text), digest: () => h.digest('hex') };
+    },
+    yieldToLoop: () => new Promise<void>((resolve) => setImmediate(resolve)),
+    paceDataSource: (source) =>
+      cooperativeDataSource(source, deps.cpuShare !== undefined ? { cpuShare: deps.cpuShare } : {}),
     ...(args.onProgress ? { onProgress: args.onProgress } : {}),
     ...(args.shouldCancel ? { shouldCancel: args.shouldCancel } : {}),
   });

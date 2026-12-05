@@ -15,7 +15,7 @@ import {
   type SymbolInfo,
   type TickInput,
 } from '@app/strategy-core';
-import { replayIntervals, replayPrepared } from '../apps/worker/src/backtest/replay.js';
+import { replayIntervals, replayPrepared } from '@app/strategy-backtest';
 
 const ARM_LEVELS = ['1.01', '1.02', '1.03'] as const;
 const DECISION_INTERVALS = ['1m', '5m'] as const;
@@ -287,6 +287,13 @@ async function runStudy(inputPath: string, command: string) {
       symbolInfos: [...symbols].sort().map(infoOf),
       candlesByKey: inputFor(symbols),
       buildId: 'study',
+      createHash: () => {
+        const h = createHash('sha256');
+        return { update: (text) => void h.update(text), digest: () => h.digest('hex') };
+      },
+      // A one-shot CLI has no heartbeat or UI to keep alive, so it neither yields nor paces.
+      yieldToLoop: async () => {},
+      paceDataSource: (source) => source,
       onEquityMark: (point) => marks.push({ tsMs: point.tsMs, equity: String(point.equity) }),
     });
     // A series the replay needed but the input lacks makes the run's BTC value unstated, not merely a missing conversion rate.

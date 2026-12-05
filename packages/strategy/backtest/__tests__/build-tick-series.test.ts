@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '@app/strategy-core';
-import { buildTickSeries } from '../../src/backtest/replay.js';
+import { buildTickSeries } from '../src/replay.js';
 
 const HOUR = 3_600_000;
 const FIVE_MIN = 300_000;

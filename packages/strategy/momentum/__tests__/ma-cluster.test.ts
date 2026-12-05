@@ -279,7 +279,7 @@ describe('maClusterReading with confirmBreak', () => {
     expect(maClusterReading([candle(-1, '55'), ...series(['10.05', '10.11'], 200)], on)).toBe(a);
   });
 
-  // More symbols in rotation than the cache holds must still hit for a window touched since the oldest insert, which first-in-first-out eviction would drop.
+  // More symbols in rotation than the cache holds must still hit for a window touched since the oldest insert, which first-in-first-out eviction would drop. Filling the cache takes 513 full 200-candle readings, under half a second alone but past the 5 s default when the whole suite runs in parallel under coverage.
   it('evicts the least recently used reading, not the oldest inserted', () => {
     const window = (seed: number) => series([String(11 + seed)], 201);
     const first = maClusterReading(window(0), {});
@@ -287,7 +287,7 @@ describe('maClusterReading with confirmBreak', () => {
     expect(maClusterReading(window(0), {})).toBe(first);
     maClusterReading(window(9999), {});
     expect(maClusterReading(window(0), {})).toBe(first);
-  });
+  }, 30_000);
 
   // The break candle failed maxSpread, so nothing was armed and holding above the top does not buy.
   it('does not confirm a break that a gate refused', () => {

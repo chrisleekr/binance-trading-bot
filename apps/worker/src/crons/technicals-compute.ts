@@ -14,14 +14,15 @@ import { fanOutBounded } from '@app/core/fan-out';
 import { GLOBAL_KEYS, intervalToMs } from '@app/db';
 import { computeTechnicalsRating } from '@app/indicators/rating';
 import type { Candle } from '@app/strategy-core';
-import { BINANCE_HOSTS, fetchClosedKlines, type WeightGovernor } from '@app/binance';
+import {
+  BINANCE_HOSTS,
+  BINANCE_MAX_KLINE_LIMIT,
+  fetchClosedKlines,
+  type WeightGovernor,
+} from '@app/binance';
+import { prepareTechnicalsRatingWindow, ratingToSignal } from '@app/strategy-backtest';
 
 import { commitPipelineChecked } from 'lib/redis-pipeline.js';
-import { ratingToSignal } from 'technicals/rating-to-signal.js';
-import {
-  prepareTechnicalsRatingWindow,
-  TECHNICALS_KLINE_REQUEST_LIMIT,
-} from 'technicals/rating-window.js';
 
 /**
  * Soft TTL on the per-interval fetch-status Redis key. A missing key signals
@@ -76,12 +77,13 @@ export interface CreateFetchAndCacheDeps {
   readonly klineConcurrency?: number;
 }
 
-// The rating→signal mapping (bucketize + the TechnicalsSignal projection) is
-// single-sourced in technicals/rating-to-signal.ts so the live cron and the
-// backtest runner cannot drift. Re-exported here for the existing tests.
-export { bucketize } from 'technicals/rating-to-signal.js';
+// The rating→signal mapping (bucketize + the TechnicalsSignal projection) is single-sourced in @app/strategy-backtest so the live cron and the backtest runner cannot drift. Re-exported here for the existing tests.
+export { bucketize } from '@app/strategy-backtest';
 import { errorMessage } from '@app/core/error';
 import { sleep } from '@app/core/sleep';
+
+// Ask for the largest page Binance serves. The latest row is normally still open, so this yields one fewer closed bar than it returns (TECHNICALS_SOURCE_CANDLE_LIMIT).
+const TECHNICALS_KLINE_REQUEST_LIMIT: number = BINANCE_MAX_KLINE_LIMIT;
 
 /**
  * Overwrite a cached signal's `receivedAtMs` with `nowMs`. The freshness gate

@@ -19,7 +19,7 @@ import {
   BUNDLE_PROVIDER_ENTRY_HINT,
   BUNDLE_PROVIDER_OVERRIDE,
   BUNDLE_PROVIDER_TECHNICALS,
-} from 'tick/bundle-providers.js';
+} from '@app/strategy-backtest';
 
 /**
  * Dependencies for {@link createTickBundleProvider}. `redis` is the raw

@@ -86,6 +86,87 @@
       }
     },
     {
+      "files": ["packages/strategy/backtest/src/replay.ts"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Date",
+            "message": "Use injected clock.now() instead of Date in pure strategy code"
+          },
+          { "name": "process", "message": "process is forbidden in pure strategy code" },
+          { "name": "performance", "message": "performance is forbidden in pure strategy code" }
+        ]
+      }
+    },
+    {
+      "files": ["packages/binance/src/public-klines.ts", "packages/binance/src/klines-parse.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "decimal.js", "message": "decimal.js banned outside money-math packages" },
+              {
+                "name": "crypto",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "fs",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "net",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "http",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "https",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "os",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "path",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "stream",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "tls",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "zlib",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "child_process",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              },
+              {
+                "name": "worker_threads",
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "fs/*", "path/*", "stream/*"],
+                "message": "Browser-safe module: the demo bundles the public klines fetcher, so no Node built-ins."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": [
         "packages/money/src/**/*.ts",
         "packages/money/__tests__/**/*.ts",

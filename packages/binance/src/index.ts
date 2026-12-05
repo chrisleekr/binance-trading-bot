@@ -16,10 +16,8 @@ export {
   BinanceApiError,
   BinanceNonJsonBodyError,
   DEFAULT_RECV_WINDOW_MS,
-  KlineParseError,
   createBinanceRest,
   isRateLimitError,
-  parseKlines,
   readSignedCallTiming,
   type SignedCallTiming,
   type AccountDto,
@@ -44,13 +42,14 @@ export {
   type MyTradeDto,
   type OpenOrderDto,
   type OrderBookDto,
-  type ParsedKline,
   type PlaceOrderDto,
   type PlaceOrderParams,
   type RecentTradeDto,
   type PriceTickerDto,
   type Ticker24hrDto,
 } from './binance-rest.js';
+
+export { KlineParseError, parseKlines, type ParsedKline } from './klines-parse.js';
 
 export { resolveBinanceEndpoints, type BinanceEndpointSet } from './endpoints.js';
 

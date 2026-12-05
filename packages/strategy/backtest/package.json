@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@app/contracts": "workspace:*",
     "@app/indicators": "workspace:*",
     "@app/money": "workspace:*",
     "@app/strategy-core": "workspace:*"

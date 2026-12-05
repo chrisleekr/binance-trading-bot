@@ -22,7 +22,7 @@ import type { BootContext } from 'boot/boot-context.js';
 
 import { defineCron, type CronDef } from './define.js';
 import { QUEUE_NAMES } from 'queues/queue-names.js';
-import { classifyTrend, computeBreadth, type BreadthTicker } from './market-trend.js';
+import { classifyTrend, computeBreadth, type BreadthTicker } from '@app/indicators/market-trend';
 
 /** Public Binance REST host — unauthenticated klines. */
 const KLINES_BASE_URL = BINANCE_HOSTS.live;

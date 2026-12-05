@@ -162,7 +162,7 @@ const REVIEWED_IGNORES: Record<string, readonly string[]> = {
 const REVIEWED_IDENTITY_DIGESTS: Record<string, string> = {
   'packages/binance/src/market-data/fake-port.ts': '64e259fdba0be49f',
   'packages/binance/src/market-data/kline-fetcher.ts': 'c6f4e6d2a4c6df2d',
-  'packages/binance/src/public-klines.ts': '98d9f9ce763a512b',
+  'packages/binance/src/public-klines.ts': 'e438b910ae0c65b1',
   'packages/binance/src/rate-limit/order-governor.ts': 'f171fcf59bdcd4ef',
   'packages/binance/src/rate-limit/redis-weight-governor.ts': '80050d886ff3f55c',
   'packages/binance/src/rate-limit/weight-governor.ts': 'cd7011c0b5db0053',

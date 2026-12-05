@@ -4,8 +4,8 @@ import { Decimal } from '@app/money';
 import { computeTechnicalsRating, type Vote } from '@app/indicators/rating';
 import type { Candle } from '@app/strategy-core';
 
-import { bucketize } from '../../src/technicals/rating-to-signal.js';
-import { prepareTechnicalsRatingWindow } from '../../src/technicals/rating-window.js';
+import { bucketize } from '@app/strategy-backtest';
+import { prepareTechnicalsRatingWindow } from '@app/strategy-backtest';
 
 type RawKline = readonly [
   number,

@@ -6,11 +6,12 @@ import type { MarketDataSource } from '@app/strategy-backtest';
 import {
   prepareTechnicalsRatingWindow,
   TECHNICALS_SOURCE_CANDLE_LIMIT,
-} from '../../src/technicals/rating-window.js';
+} from '@app/strategy-backtest';
 
 const runBacktest = vi.hoisted(() => vi.fn());
-vi.mock('@app/strategy-backtest', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@app/strategy-backtest')>();
+// replayPrepared imports runBacktest from the package's own module, so the stub must target that file rather than the package barrel.
+vi.mock('../../../../packages/strategy/backtest/src/run.js', async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
   return { ...original, runBacktest };
 });
 

@@ -1,7 +1,4 @@
-// Market-trend compute + handler contract. The regime classification and
-// breadth math are pure (real @app/indicators sma/ema, no network); the
-// handler test stubs the fetches and asserts the no-silent-failure skip and
-// the snapshot shape the api route parses back.
+// Market-trend handler contract. The handler test stubs the fetches and asserts the no-silent-failure skip and the snapshot shape the api route parses back; the classification math is tested in @app/indicators.
 
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { Job } from 'bullmq';
@@ -9,7 +6,6 @@ import type { Logger } from 'pino';
 import { MarketTrendSchema } from '@app/contracts';
 import type { Candle } from '@app/strategy-core';
 
-import { classifyTrend, computeBreadth, MIN_CANDLES } from '../../src/crons/market-trend.js';
 import { marketTrendHandler, type MarketTrendDeps } from '../../src/crons/market-trend.cron.js';
 
 const candle = (close: number, i: number): Candle => ({
@@ -27,49 +23,9 @@ const ramp = (n: number, start = 100): number[] => Array.from({ length: n }, (_,
 
 const BULL = series(ramp(160)); // 100..259 rising
 const BEAR = series([...ramp(160)].reverse()); // 259..100 falling
-// Rises for 149 bars then the last close drops below the 50-day SMA while the
-// fast EMA stays above the slow EMA — the two signals disagree → neutral.
-const NEUTRAL = series([...ramp(149), 150]);
 
 const noopLogger = (): Logger =>
   ({ warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() }) as unknown as Logger;
-
-describe('classifyTrend', () => {
-  it('classifies a sustained uptrend as bull', () => {
-    const r = classifyTrend('BTCUSDT', BULL);
-    expect(r?.regime).toBe('bull');
-    expect(r?.symbol).toBe('BTCUSDT');
-    expect(r?.price).toBe('259');
-  });
-
-  it('classifies a sustained downtrend as bear', () => {
-    expect(classifyTrend('ETHUSDT', BEAR)?.regime).toBe('bear');
-  });
-
-  it('classifies disagreeing signals as neutral', () => {
-    expect(classifyTrend('BTCUSDT', NEUTRAL)?.regime).toBe('neutral');
-  });
-
-  it('returns null when the window is shorter than the slow-EMA warmup', () => {
-    expect(classifyTrend('BTCUSDT', series(ramp(MIN_CANDLES - 1)))).toBeNull();
-  });
-});
-
-describe('computeBreadth', () => {
-  it('counts only the quote universe that closed green', () => {
-    const r = computeBreadth([
-      { symbol: 'BTCUSDT', priceChangePercent: '1.2' },
-      { symbol: 'ETHUSDT', priceChangePercent: '-0.4' },
-      { symbol: 'SOLUSDT', priceChangePercent: '0' },
-      { symbol: 'FOOBTC', priceChangePercent: '5' }, // non-USDT, excluded
-    ]);
-    expect(r).toEqual({ upCount: 1, total: 3, percentUp: 33.3 });
-  });
-
-  it('returns null on an empty universe', () => {
-    expect(computeBreadth([{ symbol: 'FOOBTC', priceChangePercent: '5' }])).toBeNull();
-  });
-});
 
 describe('marketTrendHandler', () => {
   const baseDeps = (over: Partial<MarketTrendDeps> = {}): MarketTrendDeps => ({

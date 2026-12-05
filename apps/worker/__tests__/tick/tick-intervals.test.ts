@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { tickIntervals } from '../../src/tick/tick-event.js';
-import { feedIntervals } from '../../src/market-data/feed-intervals.js';
+import { feedIntervals } from '@app/strategy-backtest';
 
 describe('tickIntervals', () => {
   it('is the feedIntervals helper — the per-tick load set cannot drift from the subscription set', () => {
