@@ -10,7 +10,13 @@ import { buildSeed } from '../../apps/web/src/demo/engine/seed';
 
 const OUT = new URL('../../apps/web/src/demo/engine/fallback-candles.json', import.meta.url);
 // Only the filters the engine projects, to keep the file small.
-const KEPT_FILTERS = new Set(['PRICE_FILTER', 'LOT_SIZE', 'NOTIONAL']);
+const KEPT_FILTERS = new Set([
+  'PRICE_FILTER',
+  'LOT_SIZE',
+  'NOTIONAL',
+  'PERCENT_PRICE_BY_SIDE',
+  'TRAILING_DELTA',
+]);
 
 // Binance pads decimals to eight places; trailing zeros carry no value and cost about a third of the file.
 const trim = (value: string): string => (value.includes('.') ? value.replace(/\.?0+$/, '') : value);

@@ -73,6 +73,15 @@ expect_reject narrowed 'scan did not reach apps/web/src/main.tsx'
 expect_reject empty-walk 'scan matched no web runtime source files under apps/web/src'
 expect_reject vacuous 'zero query-bearing HTTP API sites found'
 
+# The call inventory feeds another gate, so it is asserted directly rather than through this gate's output.
+inventory="$(GUARD_ROOT="$fixtures/inventory" bun -e "import { scanEveryWebCall } from '$gate'; const r = await scanEveryWebCall(); console.log(JSON.stringify({ calls: r.calls.map((c) => c.method + ' ' + c.path).sort(), violations: r.violations.map((v) => v.replace(/^[^ ]+ /, '')) }));" 2>&1)"
+expected='{"calls":["GET /api/accounts/{}/profiles/x","GET /api/accounts/{}/profiles/{}/logs/export","GET /api/tpl","POST /api/accounts/{}/profiles/{}/backtests"],"violations":["HTTP method is not a literal"]}'
+if [ "$inventory" != "$expected" ]; then
+  echo 'FAIL: inventory expected nested helper path, no computed-method GET, no non-api template call'
+  echo "$inventory"
+  failed=1
+fi
+
 if [ "$failed" -ne 0 ]; then
   echo 'no-web-api-query-drift self-test: FAILED'
   exit 1

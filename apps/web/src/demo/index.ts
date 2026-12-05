@@ -19,10 +19,13 @@ export function installDemoBackend(): void {
   // Captured before the patch below: the engine reaches Binance's public host with it, and the patched fetch would route it nowhere.
   const realFetch = globalThis.fetch.bind(globalThis);
   globalThis.fetch = (input, init) => {
-    const request = new Request(input, init);
-    const url = new URL(request.url);
+    // Routes on the URL alone: building a Request here would take over the body of a passed-through Request input and break the real fetch below.
+    const url = new URL(
+      input instanceof Request ? input.url : String(input),
+      globalThis.location.href,
+    );
     if (url.origin === globalThis.location.origin && url.pathname.startsWith('/api/')) {
-      return Promise.resolve(demoApp.fetch(request));
+      return Promise.resolve(demoApp.fetch(new Request(input, init)));
     }
     return realFetch(input, init);
   };

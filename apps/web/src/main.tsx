@@ -46,4 +46,9 @@ async function start(): Promise<void> {
   );
 }
 
-void start();
+start().catch((error: unknown) => {
+  // A rejected startup (for example the demo chunk failing to load) would otherwise leave a blank page.
+  console.error('app failed to start', error);
+  const root = document.getElementById('root');
+  if (root) root.textContent = 'The app failed to load. Reload the page to try again.';
+});

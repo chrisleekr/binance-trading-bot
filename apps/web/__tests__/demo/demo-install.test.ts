@@ -34,6 +34,29 @@ describe('installDemoBackend', () => {
     expect(globalThis.WebSocket).toBe(FakeWebSocket);
   });
 
+  it('passes a non-api Request to the original fetch without wrapping it', async () => {
+    const original = vi.fn(() => Promise.resolve(new Response('ok')));
+    globalThis.fetch = original as unknown as typeof fetch;
+    installDemoBackend();
+    const request = new Request('https://example.com/upload', { method: 'POST', body: 'payload' });
+    // Browsers move a Request input's body into any Request built from it, which would leave the original unusable for the real fetch. happy-dom does not, so the test asserts that no Request is built at all.
+    const RealRequest = globalThis.Request;
+    const built = vi.fn();
+    globalThis.Request = new Proxy(RealRequest, {
+      construct: (target, args) => {
+        built();
+        return Reflect.construct(target, args) as object;
+      },
+    });
+    try {
+      await globalThis.fetch(request);
+    } finally {
+      globalThis.Request = RealRequest;
+    }
+    expect(original).toHaveBeenCalledWith(request, undefined);
+    expect(built).not.toHaveBeenCalled();
+  });
+
   it('hands the engine the fetch captured before the patch, so Binance calls bypass the demo app', async () => {
     const original = vi.fn(() => Promise.resolve(new Response('ok')));
     globalThis.fetch = original as unknown as typeof fetch;

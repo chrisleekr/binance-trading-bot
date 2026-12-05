@@ -885,12 +885,11 @@ const resolveShape = (
     const next = new Map<string, string>();
     fn.parameters.forEach((parameter, index) => {
       const argument = node.arguments[index] ? unwrap(node.arguments[index]) : undefined;
-      if (
-        ts.isIdentifier(parameter.name) &&
-        argument &&
-        (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument))
-      ) {
+      if (!ts.isIdentifier(parameter.name) || !argument) return;
+      if (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
         next.set(parameter.name.text, argument.text);
+      } else if (ts.isIdentifier(argument) && bound.has(argument.text)) {
+        next.set(parameter.name.text, bound.get(argument.text) as string);
       }
     });
     return resolveShape(fn.body, source, next, depth - 1);
@@ -915,7 +914,16 @@ const literalMethod = (options: Expression | undefined): string | null => {
   if (!options) return 'GET';
   const object = unwrap(options);
   if (!ts.isObjectLiteralExpression(object)) return null;
-  if (object.properties.some((property) => ts.isSpreadAssignment(property))) return null;
+  // A computed name could spell `method`, so it is as unreadable as a spread.
+  if (
+    object.properties.some(
+      (property) =>
+        ts.isSpreadAssignment(property) ||
+        (property.name !== undefined && ts.isComputedPropertyName(property.name)),
+    )
+  ) {
+    return null;
+  }
   const member = object.properties.find((property) => propertyName(property.name) === 'method');
   if (!member) return 'GET';
   if (!ts.isPropertyAssignment(member)) return null;
@@ -944,7 +952,12 @@ const resolvedPath = (expression: Expression, context: SourceContext): string | 
  */
 const rawFetchPath = (expression: Expression, context: SourceContext): string | null => {
   const node = unwrap(expression);
-  if (ts.isStringLiteral(node) && !/^\/api(\/|$)/.test(node.text)) return 'not-api';
+  if (
+    (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+    !/^\/api(\/|$)/.test(node.text)
+  ) {
+    return 'not-api';
+  }
   const first = ts.isTemplateExpression(node) ? node.templateSpans[0] : undefined;
   if (
     ts.isTemplateExpression(node) &&

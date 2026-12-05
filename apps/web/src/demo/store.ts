@@ -85,8 +85,9 @@ export const ago = (ms: number): string => new Date(Date.now() - ms).toISOString
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 const D = (value: Decimal.Value): Decimal => new Decimal(value);
-// Rounds first so a derived ratio never leaves as a 20-digit string; asDecimalString is the wire encoder, which never switches to exponent form.
-const wire = (value: Decimal, dp = 2): string => asDecimalString(value.toDecimalPlaces(dp));
+// Rounds only when a dp is given, so money leaves unrounded like the real API; asDecimalString is the wire encoder, which never switches to exponent form.
+const wire = (value: Decimal, dp?: number): string =>
+  asDecimalString(dp === undefined ? value : value.toDecimalPlaces(dp));
 const sum = (values: readonly Decimal[]): Decimal => values.reduce((a, b) => a.plus(b), D(0));
 const QUOTE = QUOTE_ASSET;
 const baseOf = (symbol: string): string => symbol.slice(0, -QUOTE.length);
@@ -224,6 +225,9 @@ export const ordersOf = (profileId: string, symbol: string) =>
 
 const deployed = (profileId: string): Decimal =>
   sum(view(profileId).positions.map((p) => p.avg.times(p.qty)));
+// Every demo profile quotes QUOTE, so the account-wide sum needs no quote filter.
+const deployedForAccount = (accountId: string): Decimal =>
+  sum(profilesOf(accountId).map((p) => deployed(p.id)));
 // Calendar windows are cut in UTC because the demo account's timezone is fixed to UTC.
 type Period = 'a' | 'd' | 'w' | 'm';
 const windowStart = (period: Period, now: number): number => {
@@ -242,7 +246,8 @@ const tradesIn = (profileId: string, period: Period) => {
 };
 const realised = (profileId: string, period: Period) => {
   const rows = tradesIn(profileId, period);
-  const profit = sum(rows.map((t) => t.net));
+  // Before fees and rounded per trade like the archive row, so the total is the sum of the recorded profits.
+  const profit = sum(rows.map((t) => t.net.plus(t.fees).toDecimalPlaces(8)));
   const spent = sum(rows.map((t) => t.buy));
   return {
     profit,
@@ -456,7 +461,7 @@ export const profileDashboard = (profileId: string) => {
     quoteAsset: QUOTE,
     balances: balances(p.accountId),
     totalProfit: wire(realised(profileId, 'a').profit),
-    deployedQuote: wire(deployed(profileId)),
+    deployedQuote: wire(deployedForAccount(p.accountId)),
     enabledNotifierCount: 0,
     killSwitch: false,
     symbols: p.symbols.map((symbol) => {
@@ -525,7 +530,7 @@ export const closedTrades = (profileId: string, period: Period, tz: string) => {
     from: iso(windowStart(period, now)),
     to: iso(now),
     totalProfit: wire(r.profit),
-    totalProfitPercent: wire(r.percent),
+    totalProfitPercent: wire(r.percent, 8),
     tradeCount: r.count,
   } satisfies z.input<typeof ClosedTradesResponse>;
 };
@@ -585,10 +590,13 @@ export const equitySnapshots = (profileId: string) => {
     const equity = D(pt.equity);
     return {
       capturedAt: iso(pt.tsMs),
-      netPnlQuote: wire(equity.minus(start)),
-      realizedNetQuote: wire(sum(closed.filter((t) => t.closedAtMs <= pt.tsMs).map((t) => t.net))),
-      positionValueQuote: wire(equity.minus(cash)),
-      positionCostQuote: wire(sum([...held.values()].map((l) => l.cost))),
+      netPnlQuote: wire(equity.minus(start), 2),
+      realizedNetQuote: wire(
+        sum(closed.filter((t) => t.closedAtMs <= pt.tsMs).map((t) => t.net)),
+        2,
+      ),
+      positionValueQuote: wire(equity.minus(cash), 2),
+      positionCostQuote: wire(sum([...held.values()].map((l) => l.cost)), 2),
       benchmarkAsset: 'BTCUSDT',
       benchmarkPriceQuote: wire(D(closeAtOrBefore(btc, pt.tsMs)), 8),
       feeBasis: 'exact' as const,
@@ -664,7 +672,7 @@ export const discovery = (profileId: string) =>
       netTradeCount7d: 0,
     },
     gauge: {
-      deployedQuote: wire(deployed(profileId)),
+      deployedQuote: wire(deployedForAccount(view(profileId).profile.accountId)),
       maxAccountExposureQuote: null,
       autoSymbolCount: 0,
     },
@@ -890,7 +898,7 @@ export const ticker = (symbol: string) => {
     symbol,
     lastPrice: wire(last, 8),
     priceChange: wire(change, 8),
-    priceChangePercent: wire(open.isZero() ? D(0) : change.div(open).times(100)),
+    priceChangePercent: wire(open.isZero() ? D(0) : change.div(open).times(100), 2),
     highPrice: wire(day.length ? Decimal.max(...day.map((c) => c.high)) : last, 8),
     lowPrice: wire(day.length ? Decimal.min(...day.map((c) => c.low)) : last, 8),
     openPrice: wire(open, 8),

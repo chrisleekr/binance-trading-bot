@@ -19,6 +19,7 @@ const en: Readonly<Record<string, string>> = {
   'demo.advisor_unavailable':
     'Asking the AI for config ideas is turned off in the demo. Suggestions already saved to a run stay readable below.',
   'demo.banner': 'Live demo · testnet · resets nightly',
+  'demo.banner_browser_pending': 'Read-only demo',
   'demo.banner_browser': 'Read-only demo · live prices',
   'demo.banner_browser_snapshot': 'Read-only demo · prices from {date}',
   'demo.investigate_unavailable': 'Investigations are turned off in the demo.',

@@ -11,6 +11,7 @@ import {
   TradeArchiveDetailResponse,
 } from '@app/contracts';
 import { buildStrategyRegistry } from '@app/strategy-registry';
+import { Decimal } from '@app/money';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { NOT_SIMULATED, demoApp } from '@/demo/server';
@@ -164,11 +165,44 @@ describe('demo server', () => {
     );
     // The frozen window holds a closed trade, so these are real figures and not an empty agreement.
     expect(archive.items?.length).toBeGreaterThan(0);
-    const net = (archive.items ?? []).reduce((sum, row) => sum + Number(row.netProfit), 0);
-    expect(Number(all.totalProfit)).toBeCloseTo(net, 2);
+    // The real closed-trades total is the archive's recorded profit, before fees, and unrounded.
+    const recorded = (archive.items ?? []).reduce(
+      (sum, row) => sum.plus(row.profit),
+      new Decimal(0),
+    );
+    expect(new Decimal(all.totalProfit).equals(recorded)).toBe(true);
     expect(all.tradeCount).toBe(archive.items?.length);
     expect(dashboard.totalProfit).toBe(all.totalProfit);
     expect(archive.byIntent.reduce((n, r) => n + r.tradeCount, 0)).toBe(all.tradeCount);
+  });
+
+  it('sums the deployed quote over every profile of the account', async () => {
+    const { profiles } = DashboardAggregateResponse.parse(
+      await (await get(`/api/accounts/${ACCOUNT_ID}/dashboard-aggregate`)).json(),
+    );
+    const dashboards = await Promise.all(
+      profiles.map(async (p) =>
+        ProfileDashboardResponse.parse(
+          await (await get(`/api/accounts/${ACCOUNT_ID}/profiles/${p.profileId}/dashboard`)).json(),
+        ),
+      ),
+    );
+    // Guards against a vacuous pass where only one profile holds anything.
+    expect(profiles.filter((p) => p.openPositionCount > 0).length).toBeGreaterThanOrEqual(2);
+    const total = profiles.reduce(
+      (n, p) =>
+        n.plus(
+          p.positions.reduce(
+            (m, pos) => m.plus(new Decimal(pos.avgEntryPrice).times(pos.quantity)),
+            new Decimal(0),
+          ),
+        ),
+      new Decimal(0),
+    );
+    // Positions on the wire are rounded to 8 places, so allow that much drift.
+    for (const d of dashboards) {
+      expect(new Decimal(d.deployedQuote).minus(total).abs().lt('0.0001')).toBe(true);
+    }
   });
 
   it('reports every held position consistently on the symbol page', async () => {

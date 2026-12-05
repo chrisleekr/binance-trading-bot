@@ -33,7 +33,22 @@ const fresh = async () => {
   return { engine, ready, call };
 };
 
-afterEach(() => vi.restoreAllMocks());
+// Each startEngine creates a real 60 s interval that resetModules never clears.
+const intervalIds: ReturnType<typeof setInterval>[] = [];
+const realSetInterval = globalThis.setInterval;
+beforeEach(() => {
+  vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+    ...args: Parameters<typeof setInterval>
+  ) => {
+    const id = realSetInterval(...args);
+    intervalIds.push(id);
+    return id;
+  }) as typeof setInterval);
+});
+afterEach(() => {
+  for (const id of intervalIds.splice(0)) clearInterval(id);
+  vi.restoreAllMocks();
+});
 
 describe('candle loading', () => {
   it('asks for each page by time, with no request headers, and joins them in order', async () => {
@@ -376,13 +391,19 @@ describe('engine sources', () => {
     }) as unknown as typeof setInterval);
     const { engine, ready } = await fresh();
     const down = binanceStub(500).fetch;
-    const up = binanceStub(200, true).fetch;
+    const upStub = binanceStub(200, true).fetch;
+    const up = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/ticker/24hr')
+        ? new Response(JSON.stringify([{ symbol: 'AAAUSDT', priceChangePercent: '1' }]))
+        : upStub(input, init)) as typeof fetch;
     let online = false;
     engine.startEngine(((input: RequestInfo | URL, init?: RequestInit) =>
       (online ? up : down)(input, init)) as typeof fetch);
     await ready;
     await engine.whenIdle();
     expect(engine.getSnapshot().source).toBe('fallback');
+    const frozenBreadth = engine.getSnapshot().breadth;
+    expect(frozenBreadth).not.toHaveLength(1);
     online = true;
     tick();
     await vi.waitFor(() => expect(engine.getSnapshot().source).toBe('binance'), {
@@ -390,6 +411,7 @@ describe('engine sources', () => {
     });
     await engine.whenIdle();
     const snap = engine.getSnapshot();
+    expect(snap.breadth).toHaveLength(1);
     expect(snap.windowDays).toBe(EXTENDED_WINDOW_DAYS);
     // The outage already froze a short run per profile, so the size alone cannot tell a replaced run from a stale one.
     for (const profile of snap.world.profiles) {
@@ -397,6 +419,78 @@ describe('engine sources', () => {
       expect(frozen, profile.name).toBe(snap.runs.get(profile.id));
       expect(frozen!.toMs - frozen!.fromMs, profile.name).toBe(EXTENDED_WINDOW_DAYS * DAY_MS);
     }
+  }, 180_000);
+
+  it('keeps notifying the other progress listeners when one throws', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { engine, ready } = await fresh();
+    let counted = 0;
+    engine.onBacktestProgress(() => {
+      throw new Error('boom');
+    });
+    engine.onBacktestProgress(() => {
+      counted += 1;
+    });
+    engine.startEngine(binanceStub(200, true).fetch);
+    await ready;
+    await engine.whenIdle();
+    expect(counted).toBeGreaterThan(0);
+    expect(logged).toHaveBeenCalledWith('demo engine: progress listener failed', expect.any(Error));
+  }, 180_000);
+
+  it('publishes a poll as a new series Map with an advanced tip, leaving the previous snapshot intact', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let tick: () => void = () => undefined;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void) => {
+      tick = fn;
+      return 0;
+    }) as unknown as typeof setInterval);
+    const { engine, ready } = await fresh();
+    const stub = binanceStub(200, true);
+    let injected = false;
+    // One candle after the frozen tip, inside the current decision step so the poll does not reload.
+    const withNewCandle = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const res = await stub.fetch(input, init);
+      if (
+        injected &&
+        url.searchParams.get('interval') === '1m' &&
+        !url.searchParams.has('startTime')
+      ) {
+        const rows = (await res.json()) as unknown[][];
+        const last = rows.at(-1) as unknown[];
+        const open = Number(last[0]) + 60_000;
+        return new Response(
+          JSON.stringify([
+            ...rows,
+            [open, '1', '1', '1', '1', '1', open + 59_999, '0', 0, '0', '0', '0'],
+          ]),
+        );
+      }
+      return res;
+    }) as typeof fetch;
+    engine.startEngine(withNewCandle);
+    await ready;
+    await engine.whenIdle();
+    const before = engine.getSnapshot();
+    const lengthBefore = before.series.get('BTCUSDT|1m')?.length;
+    injected = true;
+    // The injected candle must read as closed.
+    vi.setSystemTime(FROZEN.tipMs + 3 * 60_000);
+    tick();
+    // The poll's own publish, before any decision-step reload replaces the series again.
+    const after = await new Promise<ReturnType<typeof engine.getSnapshot>>((resolve) => {
+      const off = engine.subscribe((snap) => {
+        if (snap.series === before.series) return;
+        off();
+        resolve(snap);
+      });
+    });
+    await engine.whenIdle();
+    expect(before.series.get('BTCUSDT|1m')?.length).toBe(lengthBefore);
+    expect(after.series.get('BTCUSDT|1m')?.length).toBeGreaterThan(lengthBefore!);
+    expect(after.tipMs).toBeGreaterThan(before.tipMs);
   }, 180_000);
 
   it('computes market breadth from every USDT pair on the exchange, not from the demo coins', async () => {

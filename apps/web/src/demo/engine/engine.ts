@@ -182,7 +182,14 @@ async function replayAll(): Promise<void> {
             ? {
                 onProgress: (update: BacktestProgressUpdate) => {
                   backtestProgress.set(profile.id, update);
-                  for (const listener of progressListeners) listener(profile.id, update);
+                  for (const listener of progressListeners) {
+                    // One failing listener must not starve the ones after it of the update.
+                    try {
+                      listener(profile.id, update);
+                    } catch (error) {
+                      console.error('demo engine: progress listener failed', error);
+                    }
+                  }
                 },
               }
             : {}),
@@ -311,6 +318,8 @@ async function poll(): Promise<void> {
       // A recovery queued while an earlier one was still loading must not reload again once the market is live.
       if (market?.source !== 'fallback') return;
       await reload(false);
+      // Breadth stays on the frozen snapshot until it is refreshed, as startEngine does after its first load.
+      background(refreshBreadth());
       await extendWindow();
     }).catch(() => undefined);
     return;
@@ -324,21 +333,20 @@ async function poll(): Promise<void> {
     await exclusive(async () => {
       const current = market;
       if (!current) return;
+      // Appends to a copy because the published snapshot shares the previous Map.
+      const series = new Map(current.series);
       keys.forEach((key, i) => {
-        const known = current.series.get(key) ?? [];
+        const known = series.get(key) ?? [];
         const lastOpen = known.at(-1)?.openTimeMs ?? 0;
-        current.series.set(key, [
-          ...known,
-          ...(newest[i] ?? []).filter((c) => c.openTimeMs > lastOpen),
-        ]);
+        series.set(key, [...known, ...(newest[i] ?? []).filter((c) => c.openTimeMs > lastOpen)]);
       });
-      const tipMs = (current.series.get('BTCUSDT|1m')?.at(-1)?.closeTimeMs ?? current.tipMs) + 1;
+      const tipMs = (series.get('BTCUSDT|1m')?.at(-1)?.closeTimeMs ?? current.tipMs) + 1;
       const stepMs = Math.min(
         ...WORLD.profiles.map((p) => candleIntervalMs(candleIntervalOf(p.config)) ?? HOUR_MS),
         HOUR_MS,
       );
-      market = { ...current, tipMs };
-      publish({ series: market.series }, 'market');
+      market = { ...current, series, tipMs };
+      publish({ series, tipMs }, 'market');
       // The decision candles are not in the minute feed, so a new one means loading every series again.
       // No fallback here: the market is already live, and a failed reload keeps it instead of swapping in the frozen file.
       if (Math.floor(tipMs / stepMs) > Math.floor(loadedTipMs / stepMs)) await reload(false);

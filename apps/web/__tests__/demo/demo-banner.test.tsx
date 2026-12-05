@@ -16,10 +16,20 @@ describe('DemoBanner', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('says live prices until the engine reports a frozen snapshot, then names its date', () => {
+  it('names no price source until the engine reports one', () => {
     vi.stubEnv('MODE', 'demo');
     render(<DemoBanner />);
+    expect(screen.getByTestId('demo-banner').textContent).toBe('Read-only demo');
+    act(() => {
+      document.documentElement.dataset['demoPrices'] = 'live';
+      window.dispatchEvent(new Event('demo-prices'));
+    });
     expect(screen.getByTestId('demo-banner').textContent).toBe('Read-only demo · live prices');
+  });
+
+  it('names the frozen snapshot date once the engine reports one', () => {
+    vi.stubEnv('MODE', 'demo');
+    render(<DemoBanner />);
     act(() => {
       document.documentElement.dataset['demoPrices'] = String(Date.UTC(2026, 11, 1, 23, 59));
       window.dispatchEvent(new Event('demo-prices'));
