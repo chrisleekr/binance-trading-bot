@@ -958,6 +958,15 @@ const rawFetchPath = (expression: Expression, context: SourceContext): string | 
   ) {
     return 'not-api';
   }
+  // A template whose static head already rules out /api cannot become an API path, whatever is interpolated after it.
+  if (
+    ts.isTemplateExpression(node) &&
+    node.head.text !== '' &&
+    !/^\/api(\/|$)/.test(node.head.text) &&
+    !'/api/'.startsWith(node.head.text)
+  ) {
+    return 'not-api';
+  }
   const first = ts.isTemplateExpression(node) ? node.templateSpans[0] : undefined;
   if (
     ts.isTemplateExpression(node) &&

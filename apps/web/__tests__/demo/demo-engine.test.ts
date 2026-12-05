@@ -382,6 +382,35 @@ describe('engine sources', () => {
     expect(Math.min(...starts)).toBeGreaterThan(FROZEN.tipMs - 3 * DAY_MS);
   }, 180_000);
 
+  it('drops the snapshot breadth on recovery even when the live tickers fail to load', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let tick: () => void = () => undefined;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void) => {
+      tick = fn;
+      return 0;
+    }) as unknown as typeof setInterval);
+    const { engine, ready } = await fresh();
+    const down = binanceStub(500).fetch;
+    const upStub = binanceStub(200, true).fetch;
+    const up = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/ticker/24hr')
+        ? new Response('', { status: 500 })
+        : upStub(input, init)) as typeof fetch;
+    let online = false;
+    engine.startEngine(((input: RequestInfo | URL, init?: RequestInit) =>
+      (online ? up : down)(input, init)) as typeof fetch);
+    await ready;
+    await engine.whenIdle();
+    expect(engine.getSnapshot().breadth.length).toBeGreaterThan(0);
+    online = true;
+    tick();
+    await vi.waitFor(() => expect(engine.getSnapshot().source).toBe('binance'), {
+      timeout: 60_000,
+    });
+    await engine.whenIdle();
+    expect(engine.getSnapshot().breadth).toHaveLength(0);
+  });
+
   it('extends to the longer window when a poll first reaches Binance after an outage from page load', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     let tick: () => void = () => undefined;
@@ -449,6 +478,7 @@ describe('engine sources', () => {
     const { engine, ready } = await fresh();
     const stub = binanceStub(200, true);
     let injected = false;
+    const pollLimits: number[] = [];
     // One candle after the frozen tip, inside the current decision step so the poll does not reload.
     const withNewCandle = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -458,6 +488,7 @@ describe('engine sources', () => {
         url.searchParams.get('interval') === '1m' &&
         !url.searchParams.has('startTime')
       ) {
+        pollLimits.push(Number(url.searchParams.get('limit')));
         const rows = (await res.json()) as unknown[][];
         const last = rows.at(-1) as unknown[];
         const open = Number(last[0]) + 60_000;
@@ -491,6 +522,9 @@ describe('engine sources', () => {
     expect(before.series.get('BTCUSDT|1m')?.length).toBe(lengthBefore);
     expect(after.series.get('BTCUSDT|1m')?.length).toBeGreaterThan(lengthBefore!);
     expect(after.tipMs).toBeGreaterThan(before.tipMs);
+    // Three minutes past the tip asks for the gap plus slack, not a thousand rows.
+    expect(pollLimits.length).toBeGreaterThan(0);
+    expect(Math.max(...pollLimits)).toBeLessThanOrEqual(5);
   }, 180_000);
 
   it('computes market breadth from every USDT pair on the exchange, not from the demo coins', async () => {

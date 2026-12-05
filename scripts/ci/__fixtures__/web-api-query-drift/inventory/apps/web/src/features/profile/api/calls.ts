@@ -7,3 +7,4 @@ export const nested = (): Promise<unknown> => apiFetch(profilePath('/x'));
 export const computedMethod = (): Promise<unknown> => fetch('/api/computed', { ['method']: 'POST' });
 export const assets = (): Promise<Response> => fetch(`/assets/config.json`);
 export const apiTemplate = (): Promise<Response> => fetch(`/api/tpl`);
+export const assetsDynamic = (name: string): Promise<Response> => fetch(`/assets/${name}`);

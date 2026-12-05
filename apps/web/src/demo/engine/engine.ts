@@ -19,6 +19,7 @@ import { WORLD } from './world';
 
 const POLL_MS = 60_000;
 const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 /** How often the all-symbols tickers reload. The worker's cron takes them every minute; the browser asks less often because the answer is about 270 KB compressed. */
 const BREADTH_MS = 5 * 60_000;
 /** How long a read waits for the first replays before the app is shown the empty view instead. */
@@ -253,6 +254,7 @@ async function reload(allowFallback = true): Promise<void> {
     windowDays = WINDOW_DAYS;
     return reload(allowFallback);
   }
+  const leavingSnapshot = snapshot.source === 'fallback' && next.source === 'binance';
   market = next;
   loadedTipMs = market.tipMs;
   performance.mark('demo-market-loaded');
@@ -261,8 +263,12 @@ async function reload(allowFallback = true): Promise<void> {
       source: market.source,
       tipMs: market.tipMs,
       infos: market.infos,
-      // A live market's tickers load apart; keep what is there rather than blanking it on every reload.
-      ...(market.source === 'fallback' ? { breadth: market.breadth } : {}),
+      // A live market's tickers load apart; keep what is there rather than blanking it on every reload, except the snapshot's dated counts, which must not sit under live prices.
+      ...(market.source === 'fallback'
+        ? { breadth: market.breadth }
+        : leavingSnapshot
+          ? { breadth: [] }
+          : {}),
       series: market.series,
       windowDays,
     },
@@ -327,8 +333,10 @@ async function poll(): Promise<void> {
   if (Date.now() - breadthAtMs >= BREADTH_MS) background(refreshBreadth());
   try {
     const keys = [...market.series.keys()].filter((key) => key.endsWith('|1m'));
+    // Sized to the minutes since the tip, plus slack, so each minute fetches a few rows instead of a thousand to keep one.
+    const limit = Math.min(1000, Math.ceil((Date.now() - market.tipMs) / MINUTE_MS) + 2);
     const newest = await Promise.all(
-      keys.map((key) => loadNewest(fetcher, key.split('|')[0] ?? '', '1m', 1000)),
+      keys.map((key) => loadNewest(fetcher, key.split('|')[0] ?? '', '1m', limit)),
     );
     await exclusive(async () => {
       const current = market;
