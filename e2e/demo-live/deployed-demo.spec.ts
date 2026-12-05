@@ -8,6 +8,8 @@ const DEMO_FAILURE = /\[demo\]|demo engine:|PARSE_FAILED|response failed schema 
 test('the deployed demo opens on the dashboard with no demo failure', async ({ page }) => {
   const problems: string[] = [];
   page.on('console', (message) => {
+    // The engine reports supported outcomes, such as a short history window, at info level; only warnings and errors are failures.
+    if (message.type() !== 'warning' && message.type() !== 'error') return;
     if (DEMO_FAILURE.test(message.text())) problems.push(`console: ${message.text()}`);
   });
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));

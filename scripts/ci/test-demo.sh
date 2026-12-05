@@ -44,6 +44,11 @@ fi
 
 # 3. Serve the demo build and walk it in a browser.
 # Job control gives the preview its own process group so cleanup can kill it and its children together.
+# A server already on the port would answer the readiness probe before this preview fails to bind, so the walk would test the wrong build.
+if curl -s -o /dev/null "http://127.0.0.1:$PORT/"; then
+  echo "test-demo: port $PORT is already in use" >&2
+  exit 1
+fi
 set -m
 bun x vite preview --base "$BASE" --outDir "$OUT/demo" --host 127.0.0.1 --port "$PORT" --strictPort >"$OUT/preview.log" 2>&1 &
 PREVIEW_PID=$!
@@ -59,7 +64,7 @@ for _ in $(seq 1 30); do
 done
 # A stale server already bound to the port would answer curl while our preview died, so the walk would test the wrong build.
 kill -0 "$PREVIEW_PID" 2>/dev/null || { cat "$OUT/preview.log" >&2; echo "test-demo: vite preview is not running" >&2; exit 1; }
-curl -fsS "http://127.0.0.1:$PORT$BASE" >/dev/null
+curl -fsS "http://127.0.0.1:$PORT$BASE" >/dev/null || { cat "$OUT/preview.log" >&2; echo "test-demo: vite preview never became ready" >&2; exit 1; }
 
 cd "$REPO_ROOT/e2e"
 bun x playwright test -c playwright.demo.config.ts

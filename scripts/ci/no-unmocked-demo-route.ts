@@ -11,6 +11,7 @@ const guardRoot = resolve(process.env['GUARD_ROOT'] ?? repoRoot);
 interface DemoRoute {
   readonly method: string;
   readonly path: string;
+  readonly handler?: { readonly length: number };
 }
 
 /**
@@ -19,9 +20,15 @@ interface DemoRoute {
  * @param call - Canonical web call; `{}` marks a runtime path segment.
  * @returns Whether the demo route answers the call, with `ALL` covering every method.
  */
+// A route parameter answers any value, literal or runtime, as Hono's router does.
+const matches = (pattern: string, actual: string | undefined): boolean =>
+  pattern === '{}' || pattern === actual;
+
 const answers = (route: DemoRoute, call: WebCall): boolean => {
   // A bare catch-all (the demo's write rule and read hold) must never make a read look handled.
   if (CATCH_ALL.includes(route.path)) return false;
+  // Hono lists use() middleware among the routes as ALL; it takes (c, next) and answers nothing itself, so a scoped one must not cover its prefix.
+  if ((route.handler?.length ?? 0) >= 2) return false;
   if (route.method !== 'ALL' && route.method !== call.method) return false;
   const pattern = route.path
     .split('/')
@@ -29,9 +36,13 @@ const answers = (route: DemoRoute, call: WebCall): boolean => {
   const actual = call.path.split('/');
   if (pattern.at(-1) === '*') {
     const prefix = pattern.slice(0, -1);
-    return actual.length >= prefix.length && prefix.every((segment, i) => segment === actual[i]);
+    return (
+      actual.length >= prefix.length && prefix.every((segment, i) => matches(segment, actual[i]))
+    );
   }
-  return pattern.length === actual.length && pattern.every((segment, i) => segment === actual[i]);
+  return (
+    pattern.length === actual.length && pattern.every((segment, i) => matches(segment, actual[i]))
+  );
 };
 
 const { calls, violations } = await scanEveryWebCall();

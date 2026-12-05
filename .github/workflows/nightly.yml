@@ -67,10 +67,16 @@ jobs:
   live-demo:
     name: live-demo
     runs-on: ubuntu-26.04
+    # Only reads the repo and walks a public page; the workflow's issue-write grant belongs to open-issue-on-failure.
+    permissions:
+      contents: read
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The job never runs git after checkout, so the token left on disk is pure exposure.
+          persist-credentials: false
       - name: Install unzip
         run: apt-get update && apt-get install -y --no-install-recommends unzip
       - uses: oven-sh/setup-bun@v2

@@ -1,6 +1,6 @@
 # Browser demo
 
-The browser demo is the real web app running with no server. `bun run build:demo` (`vite build --mode demo`) bundles the real UI together with an in-browser fake API, and `.github/workflows/docs.yml` publishes it beside these docs at <https://chrisleekr.github.io/binance-trading-bot/demo/>. Visitors land on the dashboard with no sign-in. The demo is read-only: visitors browse everything and change nothing, so there is nothing to save and nothing to reset, and no real or testnet order is ever placed.
+The browser demo is the real web app running with no server. `cd apps/web && bun run build:demo` (`vite build --mode demo`) bundles the real UI together with an in-browser fake API, and `.github/workflows/docs.yml` publishes it beside these docs at <https://chrisleekr.github.io/binance-trading-bot/demo/>. Visitors land on the dashboard with no sign-in. The demo is read-only: visitors browse everything and change nothing, so there is nothing to save and nothing to reset, and no real or testnet order is ever placed.
 
 This page is for contributors: how the demo is wired, what keeps it from breaking the real app, and what to do when one of its checks fails on your change.
 
