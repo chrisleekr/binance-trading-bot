@@ -207,11 +207,11 @@ wheels = [
 
 [[package]]
 name = "idna"
-version = "3.20"
+version = "3.21"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f5/08/8eea9d4b8302028f3abb2c0813953f7aec26d33b7a8960ed760e65ff29fa/idna-3.20.tar.gz", hash = "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44", size = 216463, upload-time = "2026-09-17T14:11:04.752Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7b/f2/49de8a3ad60ecb57466235a74f9446cf644604ae187b9d8bde736ba95a62/idna-3.21.tar.gz", hash = "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb", size = 225738, upload-time = "2026-12-04T01:41:56.416Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c", size = 69583, upload-time = "2026-09-17T14:11:03.168Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl", hash = "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7", size = 69750, upload-time = "2026-12-04T01:41:55.252Z" },
 ]
 
 [[package]]
@@ -353,7 +353,7 @@ wheels = [
 
 [[package]]
 name = "mkdocs-git-revision-date-localized-plugin"
-version = "1.7.3"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "babel" },
@@ -362,9 +362,9 @@ dependencies = [
     { name = "packaging" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e0/70/71a1ac13164a1b5c45322c28f0af32fe0682fbc556e10b5386e60dc675f3/mkdocs_git_revision_date_localized_plugin-1.7.3.tar.gz", hash = "sha256:732ebc3aa56873cd7f02a4ea847fcbab37bcae2e7f11aed0f2a8aac6906e06ac", size = 85193, upload-time = "2026-11-30T15:23:59.078Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/99/84215934137f3346aa6320dbfc61a7dec325763f970f0dfb8800d8219697/mkdocs_git_revision_date_localized_plugin-1.8.0.tar.gz", hash = "sha256:d2737b8a268977c9cb9b8ea9ddf4d3bdf1fb161c46f1cbf5641cb7fea9a3ead3", size = 94067, upload-time = "2026-12-07T16:47:52.61Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/71/5e/065ce20d217e6c1f03daae7050cc167dbda1d3a4929502b86ac99398316b/mkdocs_git_revision_date_localized_plugin-1.7.3-py3-none-any.whl", hash = "sha256:fcbdf32167458c3fc8983fc8fb41f06d87cb1975bd6cca9f8c203e3ae382e769", size = 31913, upload-time = "2026-11-30T15:23:58.103Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/df/476d0001af6fde18131a0088efa4652ce570a73d3f9ac4d47fcdaa2628c0/mkdocs_git_revision_date_localized_plugin-1.8.0-py3-none-any.whl", hash = "sha256:b923a2d4fea712ab0eac8d0d1ab15facfab0dc05fba4efcff292743edb8da39e", size = 33043, upload-time = "2026-12-07T16:47:51.434Z" },
 ]
 
 [[package]]
