@@ -25,7 +25,7 @@
 services:
   postgres:
     # TimescaleDB 2.32.1. Shared with the ordinary Testcontainers runtime pin so integration tests exercise the deployed extension surface; packages/testcontainers/__tests__/timescaledb-image-pin.test.ts fails if they drift.
-    image: timescale/timescaledb:2.32.1-pg17@sha256:2f5e6969faa5cd7f4b075d65f124e30dc50d456b7b807e5c1acd9d51ba7df51c
+    image: timescale/timescaledb:2.32.2-pg17@sha256:844aeb5302947ea03687b2d36e385632095b1aaf5c13ecea5380b25856ea33bc
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-binance_trading_bot}
