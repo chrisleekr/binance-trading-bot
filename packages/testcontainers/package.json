@@ -12,8 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@testcontainers/postgresql": "~12.2.2",
-    "@testcontainers/redis": "~12.2.2",
-    "testcontainers": "~12.2.2"
+    "@testcontainers/postgresql": "~12.2.3",
+    "@testcontainers/redis": "~12.2.3",
+    "testcontainers": "~12.2.3"
   }
 }
