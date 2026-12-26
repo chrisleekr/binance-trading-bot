@@ -62,7 +62,7 @@ docs = [
     { name = "mkdocs-awesome-pages-plugin", specifier = ">=2.10.1,<3" },
     { name = "mkdocs-git-revision-date-localized-plugin", specifier = ">=1.8.0,<2" },
     { name = "mkdocs-glightbox", specifier = ">=0.5.3,<1" },
-    { name = "mkdocs-material", specifier = ">=9.8.2,<10" },
+    { name = "mkdocs-material", specifier = ">=9.8.3,<10" },
     { name = "mkdocs-mermaid2-plugin", specifier = ">=1.2.3,<2" },
     { name = "pymdown-extensions", specifier = ">=13.1.2,<14" },
 ]
