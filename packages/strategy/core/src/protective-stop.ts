@@ -444,12 +444,7 @@ export const percentPriceBySideRefusal = (params: {
   };
 };
 
-// Residual slack on top of {@link exchangeBandReference}, which already covers the
-// exchange's average price whenever the 1m candles span its window. What is left
-// to absorb is what those candles cannot see: a tick-sampling gap, a missing
-// candle, and a price grid that floors the trigger by a tick. 1% is far above
-// each. Accepted cost: for up to `avgPriceMins` minutes after a fast fall the
-// clamped stop sits nearer the market than the exchange strictly requires.
+// Residual slack on top of {@link exchangeBandReference}, which already covers the exchange's average price whenever the 1m candles span its window. What is left to absorb is what those candles cannot see: a tick-sampling gap, a missing candle, and a price grid that floors the trigger by a tick. 1% is far above each. Accepted cost: after a fast fall, until the earlier high leaves the window, the clamped stop sits nearer the market than the exchange strictly requires.
 const EXCHANGE_FLOOR_MARGIN = new Decimal('1.01');
 
 // The maximum stop distance at which the clamp still has somewhere to raise to.

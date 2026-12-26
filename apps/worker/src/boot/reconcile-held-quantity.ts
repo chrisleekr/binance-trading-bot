@@ -830,13 +830,13 @@ export const ensureCostBasisFromTrades = async (
     },
     'ensureCostBasis: reconstructed cost basis from myTrades for held-but-unpriced position',
   );
-  // The operator log is the only place the owner of these coins can learn the profile took them over. A coin bought by hand in the Binance app on a bound symbol lands here, and from this point the profile arms its own stop and sells on its own exit rules, which otherwise reads as the bot selling a position nobody asked it to manage. Best-effort: the position is already priced and persisted, so a failed append must not undo it.
+  // The operator log is the only place the owner of these coins can learn the profile took them over. A coin bought by hand in the Binance app on a bound symbol lands here, and from this point the profile sells on its own exit rules, which otherwise reads as the bot selling a position nobody asked it to manage. Best-effort: the position is already priced and persisted, so a failed append must not undo it.
   try {
     await scope.actionLogs.append({
       time: new Date(),
       symbol: target.symbol,
       level: 'warn',
-      msg: `Took over ${reconstructed.quantity} ${target.baseAsset} already in the wallet that this profile was not tracking. Average buy price from Binance trade history: ${reconstructed.avgEntryPrice}. The profile now treats it as its own position: it will place its protective stop (a resting sell order that limits the loss) and sell on its own exit rules. To keep these coins yourself, remove ${target.symbol} from this profile, then cancel any open sell order for it on Binance. Removing the symbol does not cancel a stop that is already placed.`,
+      msg: `Took over ${reconstructed.quantity} ${target.baseAsset} already in the wallet that this profile was not tracking. Average buy price from Binance trade history: ${reconstructed.avgEntryPrice}. The profile now treats it as its own position: it will sell on its own exit rules and, if its protective stop is turned on, place a resting sell order that limits the loss. To keep these coins yourself, remove ${target.symbol} from this profile, then cancel any open sell order for it on Binance. Removing the symbol does not cancel a stop that is already placed.`,
       ctx: {
         source: 'reconcile',
         topic: 'wallet-position-adopted',

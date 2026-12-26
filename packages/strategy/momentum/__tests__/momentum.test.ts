@@ -934,8 +934,8 @@ describe('momentum.tick — entry', () => {
         profileKv: stronger,
       }),
     );
-    expect(out.decisions[0]).toEqual({ type: 'noop' });
-    expect(out.decisions[1]).toMatchObject({
+    expect(out.decisions[1]).toEqual({ type: 'noop' });
+    expect(out.decisions[0]).toMatchObject({
       type: 'set-kv',
       key: rsKey('BTCUSDT'),
       value: { candleCloseMs: 4 * 3_600_000, lookbackBars: 3 },
@@ -971,8 +971,8 @@ describe('momentum.tick — entry', () => {
         profileKv: stronger,
       }),
     );
-    expect(out.decisions[0]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
-    expect(out.decisions[1]).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
+    expect(out.decisions[0]).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
+    expect(out.decisions[1]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
   });
 
   // A per-symbol gate that refuses first must report itself, not the cross-symbol rank.
@@ -998,7 +998,7 @@ describe('momentum.tick — entry', () => {
         config: rsCfg(),
       }),
     );
-    expect(out.decisions.at(-1)).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
+    expect(out.decisions[0]).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
   });
 
   it('leaves the decisions untouched while the gate is off', () => {
@@ -5939,11 +5939,13 @@ describe('momentum.tick — deepDip trigger', () => {
   const gateCfg = ddCfg({ deepDip: { minFallingSiblings: 2 } });
   const fallKey = (s: string): string => `momentum:deep-dip-falling:${s}`;
   const fallen = (...symbols: string[]) =>
-    Object.fromEntries(symbols.map((s) => [fallKey(s), { candleCloseMs: STAMP, multiple: '1' }]));
+    Object.fromEntries(
+      symbols.map((s) => [fallKey(s), { candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 }]),
+    );
   const ownMark = {
     type: 'set-kv',
     key: fallKey('BTCUSDT'),
-    value: { candleCloseMs: STAMP, multiple: '1' },
+    value: { candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 },
   };
   const tickGated = (currentPrice: string, profileKv?: Record<string, unknown>, config = gateCfg) =>
     momentum.tick(
@@ -5959,7 +5961,7 @@ describe('momentum.tick — deepDip trigger', () => {
   it('refuses a dip no other coin shares, names the gate, and still marks itself as falling', () => {
     for (const kv of [undefined, {}, fallen('ETHUSDT'), fallen('BTCUSDT', 'ETHUSDT')]) {
       const out = tickGated('91', kv);
-      expect(out.decisions[0], JSON.stringify(kv)).toEqual({ type: 'noop' });
+      expect(out.decisions.at(-1), JSON.stringify(kv)).toEqual({ type: 'noop' });
       expect(out.nextState.entryBlocker).toEqual({ reason: 'deep-dip-alone' });
       // The worker persists this state through the schema, so the reason must be in its vocabulary.
       expect(MomentumStateSchema.safeParse(out.nextState).success).toBe(true);
@@ -5971,7 +5973,7 @@ describe('momentum.tick — deepDip trigger', () => {
       );
     }
     const out = tickGated('91', fallen('ETHUSDT'));
-    expect(out.decisions).toEqual([{ type: 'noop' }, ownMark]);
+    expect(out.decisions).toEqual([ownMark, { type: 'noop' }]);
     expect(out.logs[0]?.context).toMatchObject({
       gate: 'deep-dip-alone',
       fallingSiblings: 1,
@@ -5982,27 +5984,28 @@ describe('momentum.tick — deepDip trigger', () => {
 
   it('buys the dip once enough other coins are falling in the same candle', () => {
     const out = tickGated('91', fallen('ETHUSDT', 'SOLUSDT'));
-    expect(out.decisions[0]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
+    // The mark comes first, so a refused order cannot take it down.
+    expect(out.decisions[0]).toEqual(ownMark);
+    expect(out.decisions[1]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
     // Three falling against two required, so the two counts cannot be swapped unnoticed.
     expect(tickGated('91', fallen('ETHUSDT', 'SOLUSDT', 'XRPUSDT')).logs[0]?.context).toMatchObject(
       { fallingSiblings: 3, requiredSiblings: 2 },
     );
-    expect(out.decisions.at(-1)).toEqual(ownMark);
     expect(out.nextState.entryLayer).toBe('deep-dip');
     // Marks from the previous candle have lapsed with its level.
     const stale = Object.fromEntries(
       ['ETHUSDT', 'SOLUSDT'].map((s) => [
         fallKey(s),
-        { candleCloseMs: STAMP - HOUR, multiple: '1' },
+        { candleCloseMs: STAMP - HOUR, multiple: '1', atrPeriod: 14 },
       ]),
     );
-    expect(tickGated('91', stale).decisions[0]).toEqual({ type: 'noop' });
+    expect(tickGated('91', stale).decisions.at(-1)).toEqual({ type: 'noop' });
   });
 
   it('marks a falling coin above its own dip level and a held one, once per candle', () => {
     // 98 is 1 ATR under the close: falling, but 7 above the 91 dip level.
     const flatOut = tickGated('98');
-    expect(flatOut.decisions).toEqual([{ type: 'noop' }, ownMark]);
+    expect(flatOut.decisions).toEqual([ownMark, { type: 'noop' }]);
     expect(flatOut.logs[0]?.context).toMatchObject({ waitingFor: 'price-to-fall-to-dip-level' });
     expect(tickGated('98.01').decisions).toEqual([{ type: 'noop' }]);
     expect(tickGated('98', fallen('BTCUSDT')).decisions).toEqual([{ type: 'noop' }]);

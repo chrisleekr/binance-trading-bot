@@ -280,7 +280,8 @@ export const computeTick = (input: MomentumInput): MomentumOutput => {
         )
       : null,
   ].filter((d) => d !== null);
-  return publishes.length === 0 ? out : { ...out, decisions: [...out.decisions, ...publishes] };
+  // Ahead of the orders, because the executor skips everything after a failed order. A falling mark lost that way is gone if the price recovers before the next tick.
+  return publishes.length === 0 ? out : { ...out, decisions: [...publishes, ...out.decisions] };
 };
 
 /** The fast and slow EMA on the last closed candle, and whether they crossed on it. */

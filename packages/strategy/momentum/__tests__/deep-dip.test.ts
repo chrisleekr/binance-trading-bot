@@ -178,7 +178,11 @@ describe('deepDipTarget', () => {
 const GATE = { minFallingSiblings: 2 };
 const NOW = 20 * HOUR - 1;
 const fkey = (s: string): string => `${DEEP_DIP_FALLING_KV_PREFIX}${s}`;
-const mark = (candleCloseMs = NOW, multiple = '1') => ({ candleCloseMs, multiple });
+const mark = (candleCloseMs = NOW, multiple = '1', atrPeriod = 14) => ({
+  candleCloseMs,
+  multiple,
+  atrPeriod,
+});
 
 describe('deepDipBreadthSettings', () => {
   it('is off with a 1 ATR sibling drop by default and on malformed leaves', () => {
@@ -207,7 +211,7 @@ describe('deepDipFallingPublish', () => {
     expect(publish('98')).toEqual({
       type: 'set-kv',
       key: fkey('AAAUSDT'),
-      value: { candleCloseMs: NOW, multiple: '1' },
+      value: mark(),
     });
   });
 
@@ -217,10 +221,11 @@ describe('deepDipFallingPublish', () => {
     expect(publish('97', undefined, raw)).toMatchObject({ value: { multiple: '1.5' } });
   });
 
-  it('writes once per candle: a current mark is not rewritten, a lapsed or other-multiple one is', () => {
+  it('writes once per candle: a current mark is not rewritten, a lapsed one or one under other settings is', () => {
     expect(publish('90', { [fkey('AAAUSDT')]: mark() })).toBeNull();
     expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW - HOUR) })).not.toBeNull();
     expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW, '2') })).not.toBeNull();
+    expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW, '1', 21) })).not.toBeNull();
     // A sibling's current mark is not this symbol's.
     expect(publish('90', { [fkey('BBBUSDT')]: mark() })).not.toBeNull();
   });
@@ -249,12 +254,13 @@ describe('deepDipBreadthGate', () => {
     });
   });
 
-  it('does not count its own mark, a lapsed mark, another multiple, a malformed value or a foreign key', () => {
+  it('does not count its own mark, a lapsed mark, another multiple or ATR period, a malformed value or a foreign key', () => {
     const one = { [fkey('BBBUSDT')]: mark() };
     for (const extra of [
       { [fkey('AAAUSDT')]: mark() },
       { [fkey('CCCUSDT')]: mark(NOW - HOUR) },
       { [fkey('CCCUSDT')]: mark(NOW, '2') },
+      { [fkey('CCCUSDT')]: mark(NOW, '1', 21) },
       { [fkey('CCCUSDT')]: null },
       { [fkey('CCCUSDT')]: 'falling' },
       { 'momentum:relative-strength:CCCUSDT': mark() },

@@ -7,7 +7,7 @@
 // `notify_events` subscription for the `alive` category (default on), so an
 // operator who only wants capital-safety alerts can mute the digest.
 //
-// It also names any bound symbol Binance is not trading. A halted or delisted pair sends no price updates, so nothing else in the worker ever runs for it and the profile would otherwise sit on it in silence.
+// It also names any bound symbol the bot cannot trade right now. A halted or delisted pair sends no price updates, so nothing else in the worker ever runs for it and the profile would otherwise sit on it in silence.
 
 import { Decimal } from '@app/money';
 import type { Logger } from 'pino';
@@ -53,7 +53,7 @@ export interface AliveDigestDeps {
 const HOLDINGS_CAP = 6;
 
 /**
- * Pick out the symbols Binance is not trading, from the exchange-info cache the refresh cron rewrites every five minutes.
+ * Pick out the symbols the bot cannot trade right now, from the exchange-info cache the refresh cron rewrites every five minutes. A missing row usually means a delisting, but it also follows a cold cache or a failed refresh, so the label does not claim one.
  *
  * @param symbols - The profile's bound symbols.
  * @param rawInfos - Cached exchange-info JSON per symbol, parallel to `symbols`; `null` means the refresh holds no row for it.
@@ -65,7 +65,7 @@ export const notTradingSymbols = (
 ): string[] =>
   symbols.flatMap((symbol, i) => {
     const raw = rawInfos[i] ?? null;
-    if (raw === null) return [`${symbol} (no longer listed)`];
+    if (raw === null) return [`${symbol} (no exchange data, possibly delisted)`];
     const { status } = JSON.parse(raw) as { status: string };
     return status === 'TRADING' ? [] : [`${symbol} (Binance status ${status})`];
   });
@@ -99,7 +99,7 @@ export const createAliveDigest = (
     if (notTrading.length > 0) {
       deps.logger.warn(
         { profileId: profile.profileId, notTrading },
-        "alive: Binance is not trading some of this profile's symbols",
+        "alive: some of this profile's symbols cannot be traded right now",
       );
     }
     if (!(await deps.isEventEnabled(profile.operatorId, profile.accountId, profile.profileId))) {
@@ -138,7 +138,7 @@ export const createAliveDigest = (
     if (statusUnknown) {
       body = `Running with ${symbolCount} ${symbolNoun}, but the bot could not check whether Binance is trading ${symbolCount === 1 ? 'it' : 'them'}.`;
     } else if (notTrading.length > 0) {
-      body = `Running, but Binance is not trading ${notTrading.length} of ${symbolCount} ${symbolNoun}. The bot cannot buy or sell there until Binance reopens it.`;
+      body = `Running, but ${notTrading.length} of ${symbolCount} ${symbolNoun} cannot be traded right now. The bot cannot buy or sell there until Binance reports the pair as trading.`;
     }
     const name = await deps.resolveProfileName(
       profile.operatorId,

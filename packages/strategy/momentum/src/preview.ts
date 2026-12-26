@@ -200,7 +200,7 @@ export const momentumPreviewLevels = (
     // The clamp must run here too: the replay drift gate throws for any tick
     // where the emitted level cleared a preview row the projection left
     // unclamped, so skipping it is a hard failure, not a cosmetic mismatch.
-    // The preview has no 1m candles or clock, so the clamp projects from the last trade: up to `avgPriceMins` after a fast fall the live stop can differ from this one, above it or, when the live clamp stands aside, below it.
+    // The preview has no 1m candles or clock, so the clamp projects from the last trade: after a fast fall, until the earlier high leaves the live window, the live stop can differ from this one, above it or, when the live clamp stands aside, below it.
     {
       reference: input.currentPrice,
       tick: input.filters?.tickSize,

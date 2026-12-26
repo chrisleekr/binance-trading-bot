@@ -180,10 +180,10 @@ describe('createAliveDigest', () => {
     if (!arg) throw new Error('expected one notification');
     expect(arg.message.severity).toBe('warn');
     expect(arg.message.body).toBe(
-      'Running, but Binance is not trading 2 of 3 symbols. The bot cannot buy or sell there until Binance reopens it.',
+      'Running, but 2 of 3 symbols cannot be traded right now. The bot cannot buy or sell there until Binance reports the pair as trading.',
     );
     expect(arg.message.fields?.find((f) => f.label === 'Not trading')?.value).toBe(
-      'PNUTUSDT (Binance status BREAK), OLDUSDT (no longer listed)',
+      'PNUTUSDT (Binance status BREAK), OLDUSDT (no exchange data, possibly delisted)',
     );
   });
 
@@ -228,7 +228,7 @@ describe('createAliveDigest', () => {
     })(profile);
     expect(warn).toHaveBeenCalledWith(
       { profileId: 'p1', notTrading: ['BTCUSDT (Binance status BREAK)'] },
-      expect.stringContaining('not trading'),
+      expect.stringContaining('cannot be traded'),
     );
   });
 
@@ -268,7 +268,7 @@ describe('notTradingSymbols', () => {
         ['AUSDT', 'BUSDT', 'CUSDT', 'DUSDT'],
         [null, TRADING, JSON.stringify({ status: 'HALT' }), TRADING],
       ),
-    ).toEqual(['AUSDT (no longer listed)', 'CUSDT (Binance status HALT)']);
+    ).toEqual(['AUSDT (no exchange data, possibly delisted)', 'CUSDT (Binance status HALT)']);
   });
 
   it('returns nothing for a profile with no symbols', () => {

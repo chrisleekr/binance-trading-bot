@@ -224,11 +224,9 @@ export const auditEntriesToActionLogs = (
         // in the first place, and this ctx renders in the UI and leaves the box
         // in exports.
         //
-        // Steady-state rows carry the per-decision outcomes (the executor's
-        // ok flags), so triage can see which decisions actually took effect, not
-        // just what was emitted.
+        // Steady-state rows carry the per-decision outcomes (the executor's ok flags), so triage can see which decisions actually took effect, not just what was emitted.
         //
-        // They also carry the strategy's own lines and the slow-tick timing. The raw stream keeps a tick for an hour or two on a busy profile, so this row is the only lasting record of why an order was placed and how long it took to reach the exchange.
+        // They also carry the strategy's own lines and the slow-tick timing. The raw stream keeps a tick for an hour or two on a busy profile, so this row is the only lasting record of why an order was placed and how long the tick took to decide and to act.
         ...(captured
           ? e.payload
           : {

@@ -6,8 +6,7 @@ import { createRegistry, type Strategy, type SymbolInfo } from '@app/strategy-co
 import { asAccountId, asProfileId, asUserId } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-// The entry-blocker on-change writer resolves a bound repo from the scope, so the
-// binding is stubbed to keep the handler off a real database.
+// The entry-blocker on-change writer resolves a bound repo from the scope, so the binding is stubbed to keep the handler off a real database.
 const appendSpy = vi.fn(async () => undefined);
 vi.mock('@app/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@app/db')>();

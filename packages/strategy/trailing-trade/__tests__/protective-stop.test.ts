@@ -1396,9 +1396,7 @@ describe('protective stop — outside Binance’s PERCENT_PRICE_BY_SIDE band', (
       throw new Error('expected a protective-stop replacement');
     }
     expect(replacement.intent.reason).toBe('protective-stop');
-    // `sell.stopLossPercentage: 0.96` is a 4% stop, so 400 bips go to Binance —
-    // the configured distance, where `clamp` would have moved the trigger up to
-    // 101.26 and left under 4%.
+    // `sell.stopLossPercentage: 0.96` is a 4% stop, so 400 bips go to Binance — the configured distance, where `clamp` would have moved the trigger up to 101.26 and left under 4%.
     expect(replacement.params).toEqual({
       type: 'STOP_LOSS',
       quantity: '2.0000',
