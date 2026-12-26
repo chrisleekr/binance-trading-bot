@@ -115,7 +115,7 @@ ensure_builder() {
   # the upstream so local dev keeps working without any env setup.
   docker run --privileged --rm "${BINFMT_IMAGE:-tonistiigi/binfmt}" --install all >/dev/null
   # The buildkitd image is pinned by tag and digest so a BuildKit release can change how images are pushed only through a commit here; buildx otherwise pulls the floating moby/buildkit:buildx-stable-1. Raise it deliberately, and prove the new version with a docker-build run before merging. The pin does not by itself avoid the GitLab registry's MANIFEST_BLOB_UNKNOWN rejection of BuildKit v0.33's default provenance attestation: that is BUILDX_NO_DEFAULT_ATTESTATIONS=1 in the GitLab docker-build job, which a manual --push to that registry needs too.
-  local buildkit_image="moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea"
+  local buildkit_image="moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
   # Bind the current Docker CLI env to a named context. buildx cannot
   # propagate DOCKER_HOST + TLS env vars (DOCKER_TLS_VERIFY / DOCKER_CERT_PATH)
   # into the buildkitd helper container; pointing the builder at a context

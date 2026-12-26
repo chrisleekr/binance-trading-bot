@@ -10,7 +10,7 @@ import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redi
  */
 const POSTGRES_IMAGE =
   'timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764';
-const REDIS_IMAGE = 'redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3';
+const REDIS_IMAGE = 'redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2';
 
 /**
  * How many times {@link startWithRetry} will try to start one container.

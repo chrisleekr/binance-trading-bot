@@ -45,7 +45,7 @@ It requires a running Docker daemon and prints a one-line reason instead of fail
 
 ## Run the docs site locally
 
-The documentation you're reading is built with MkDocs. Requires `uv` (Python 3.14.7 or newer):
+The documentation you're reading is built with MkDocs. Requires `uv` (Python 3.15.3 or newer):
 
 ```bash
 uv sync --group docs
