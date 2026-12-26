@@ -67,6 +67,8 @@ The last query should print the version in the image tag. `ALTER EXTENSION` must
 
 After this update, do not go back to the previous Postgres image: it does not contain the newer extension library, so queries on the database fail. Rolling back the app does not need it. Keep the new Postgres image and roll back only the app image.
 
+Rolling back the app does not undo migrations. Migration `0101` moves a saved `claude-sonnet-5` advisor model to `claude-sonnet-5-6`, which earlier releases cannot use. If you go back past it, set the model to `claude-sonnet-5` in Settings, or every new advisor run fails.
+
 ## Database migrations: boot vs. manual
 
 Migrations run **automatically on boot** — the container entrypoint (`apps/server/docker-entrypoint.sh`) runs the idempotent migration runner before the app starts, so a first-time operator does nothing here. Every `api`, `worker`, and `study` container in the split topology runs it before boot. This is safe because `packages/db/src/migrate.ts` holds a Postgres advisory lock for the session: simultaneous starts serialize, and later callers observe the migration ledger rather than racing on DDL. This also prevents a newly deployed worker from referencing an additive column before another role has applied it. The manual offline path, run by hand only when the app is not booting, is:
