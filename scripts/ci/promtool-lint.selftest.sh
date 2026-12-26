@@ -53,10 +53,10 @@ run_gate() {
   local tmp="$dir/.promtool-$name"
   rm -f "$dir/.promtool-last.calls" "$dir/.promtool-last.tar" "$dir/.promtool-last.cache"
   rm -rf "$tmp"
-  mkdir -p "$tmp/node_modules/.cache/promtool-3.15.1"
+  mkdir -p "$tmp/node_modules/.cache/promtool-3.17.0"
   cp -R "$fixtures/complete/." "$tmp/"
   if [ "$cache_fixture" != '-' ]; then
-    cp -R "$fixtures/$cache_fixture/." "$tmp/node_modules/.cache/promtool-3.15.1/"
+    cp -R "$fixtures/$cache_fixture/." "$tmp/node_modules/.cache/promtool-3.17.0/"
   fi
   (
     cd "$tmp" || exit 97
@@ -67,7 +67,7 @@ run_gate() {
   local rc=$?
   cp "$tmp/promtool.calls" "$dir/.promtool-last.calls" 2>/dev/null || true
   cp "$tmp/tar.calls" "$dir/.promtool-last.tar" 2>/dev/null || true
-  ls -A "$tmp/node_modules/.cache/promtool-3.15.1" >"$dir/.promtool-last.cache" 2>/dev/null || true
+  ls -A "$tmp/node_modules/.cache/promtool-3.17.0" >"$dir/.promtool-last.cache" 2>/dev/null || true
   rm -rf "$tmp"
   return "$rc"
 }
@@ -257,17 +257,17 @@ fi
 rm -rf "$strict_bin"
 rm -f "$dir/.promtool-last.calls" "$dir/.promtool-last.tar" "$dir/.promtool-last.cache"
 
-expected_digests='c89fcb30045d8c394c9d93e96cbbee3aaf2448a48326b417e811eb4e528edf88  prometheus-3.15.1.darwin-amd64.tar.gz
-0d4d3d9837d27e4fcd0bd16d115b1b8d6732a4bf3e69107f1190d9ef653ae471  prometheus-3.15.1.darwin-arm64.tar.gz
-6a726885328ad9efebbf36e876ce2fb6225468a71fd1e7ce3ba666d5f4d97a84  prometheus-3.15.1.linux-amd64.tar.gz
-ceb6d21493c37ca0b4513b147642797c68cf39a0f50a444d50e1e80c74f21b26  prometheus-3.15.1.linux-arm64.tar.gz
-c050e008a554ac27b265ef4772fe48d4597cf4b4ea926a1c6ae28307d7dfc621  prometheus-3.15.1.darwin-amd64/promtool
-56669304a38daa39b1393833fa98ea5a78556a52e527d9647d8b75b57d3f62e1  prometheus-3.15.1.darwin-arm64/promtool
-d0d2e0b6de44079416d2e5ea3c3fa8c9eed83bed1ad2cdd549a1bb644d8b4456  prometheus-3.15.1.linux-amd64/promtool
-8bb9a423b03ae056009732c458d91b6b4fe048b53a27c7eae02ecd9244af7576  prometheus-3.15.1.linux-arm64/promtool'
-actual_digests="$(cat "$dir/prometheus-3.15.1.sha256" 2>/dev/null || true)"
+expected_digests='4828ff9547ed628178fb21aa53f7325669cb131eeca77fda502e38b806578948  prometheus-3.17.0.darwin-amd64.tar.gz
+9b104a44c145964e774e03a846a81a7021afc2647410a8d486119ca72e8523df  prometheus-3.17.0.darwin-arm64.tar.gz
+9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427  prometheus-3.17.0.linux-amd64.tar.gz
+149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04  prometheus-3.17.0.linux-arm64.tar.gz
+9e3ff9d9310108cb47e9a182eb7ac162e792d246ac212da7ca1d52e5cdd3337f  prometheus-3.17.0.darwin-amd64/promtool
+5b15628c75f487f8a1def79fe9f2429e543e5d73d5ddf5077748a6c9363f5175  prometheus-3.17.0.darwin-arm64/promtool
+45a75c8a8e24b3eb2778110ab21ead3c896c6fa2a2b5cf7ebdfd7e695f0d13ed  prometheus-3.17.0.linux-amd64/promtool
+6fa65903f513ce00222b8dbc2e68fdffa2111b71344a2b220f8d394dbf66fbf3  prometheus-3.17.0.linux-arm64/promtool'
+actual_digests="$(cat "$dir/prometheus-3.17.0.sha256" 2>/dev/null || true)"
 if [ "$actual_digests" != "$expected_digests" ]; then
-  echo 'FAIL: prometheus-3.15.1.sha256 does not match the archive and promtool digests of the four supported upstream releases'
+  echo 'FAIL: prometheus-3.17.0.sha256 does not match the archive and promtool digests of the four supported upstream releases'
   fails=1
 fi
 
