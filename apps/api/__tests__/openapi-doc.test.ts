@@ -1,13 +1,8 @@
-// The OpenAPI document is generated from EVERY mounted route at once, so a
-// single schema the generator cannot introspect (a ZodCatch, a bare transform, a
-// branded type with no `.openapi()` metadata) throws and takes the whole document
-// with it — `/openapi.json` and `/docs` then 500 for every route, not just the
-// offending one. Nothing exercised that path, so the failure was invisible until
-// an operator opened the docs. This is the gate.
+// The OpenAPI document is generated from every mounted route at once, so a single schema the generator cannot introspect (a ZodCatch, a bare transform, a branded type with no `.openapi()` metadata) throws and takes the whole document with it. The api does not serve the document, so no request would surface that failure. This suite does, before it breaks the lint gate and the tests that read the document.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { mountDocs, OPENAPI_DOC } from '../src/routes/docs.js';
+import { OPENAPI_DOC } from '../src/routes/docs.js';
 import { HAS_INFRA, setupApp, type ApiFixture } from './_helpers.js';
 
 const describeIfInfra = HAS_INFRA ? describe : describe.skip;
@@ -45,14 +40,5 @@ describeIfInfra('OpenAPI document', () => {
     };
     expect(statuses('/trade-archive/{archiveId}')).toContain('422');
     expect(statuses('/trade-archive/export')).toContain('503');
-  });
-
-  it('serves /openapi.json', async () => {
-    const app = fx.app as unknown as OpenAPIHono;
-    mountDocs(app as never);
-    const res = await app.request('/openapi.json');
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { openapi?: string };
-    expect(body.openapi).toBe('3.1.0');
   });
 });

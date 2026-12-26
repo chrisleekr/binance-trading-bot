@@ -58,7 +58,7 @@ if [[ -z "${DATABASE_TEST_URL:-}" ]]; then
     -e POSTGRES_PASSWORD=postgres \
     -e NO_TS_TUNE=1 \
     -p 127.0.0.1::5432 \
-    timescale/timescaledb:2.32.1-pg17@sha256:2f5e6969faa5cd7f4b075d65f124e30dc50d456b7b807e5c1acd9d51ba7df51c >/dev/null
+    timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764 >/dev/null
   # -h forces a TCP probe. The entrypoint's init pass runs a socket-only server,
   # so a socket probe reports ready and then the real server restarts under us.
   wait_container "$PG_CONTAINER" \

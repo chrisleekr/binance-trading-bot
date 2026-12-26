@@ -3,7 +3,6 @@ import { createOpenAiCompatClient } from '../../src/providers/openai-compatible.
 
 const req = {
   name: 'emit',
-  description: 'produce the thing',
   systemText: 'sys',
   user: 'u',
   schema: { type: 'object' },

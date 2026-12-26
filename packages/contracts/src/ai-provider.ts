@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Which backend serves the AI-assist features (advisor). `anthropic`
- * is the native path (forced tool calls); `openai-compatible` is any endpoint
- * speaking the OpenAI Chat Completions API with `response_format` structured
- * output — Ollama (the documented default), vLLM, LM Studio, OpenRouter, OpenAI.
+ * Which backend serves the AI-assist features (advisor). `anthropic` is the native path (`output_config.format`); `openai-compatible` is any endpoint speaking the OpenAI Chat Completions API with `response_format` structured output — Ollama (the documented default), vLLM, LM Studio, OpenRouter, OpenAI.
  */
 export const AiProvider = z.enum(['anthropic', 'openai-compatible']);
 export type AiProvider = z.infer<typeof AiProvider>;

@@ -23,7 +23,7 @@ The two extension points are strategies and notifiers, both plug-ins behind a co
 - **[Environment variables](../operations/env-vars.md)** — process-level `.env` config.
 - **[Notifiers](../concepts/notifiers.md)** — provider contract and config.
 - **Strategy pages** — the canonical per-strategy references (behaviour, full config, scenarios, internals): [Trailing Trade](../concepts/strategies/trailing-trade.md) · [Momentum](../concepts/strategies/momentum.md) · [Rebalance](../concepts/strategies/rebalance.md).
-- **API** — the running app serves interactive OpenAPI docs (Swagger UI) at `/docs`, with the spec at `/openapi.json`. Profile config is edited in the app; its schema lives in `packages/contracts` (Zod).
+- **API** — routes declare Zod schemas, and the OpenAPI document is generated from them in process for the lint gate and the tests. The running app does not serve it. Profile config is edited in the app; its schema lives in `packages/contracts` (Zod).
 
 ## Contributing
 

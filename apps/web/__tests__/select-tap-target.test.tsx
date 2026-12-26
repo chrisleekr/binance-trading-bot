@@ -9,9 +9,9 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { render, screen } from '@testing-library/react';
-import * as ts from 'typescript/unstable/ast';
-import { createVirtualFileSystem, type FileSystem } from 'typescript/unstable/fs';
-import { API, type Snapshot } from 'typescript/unstable/sync';
+import * as ts from 'typescript/ast';
+import { createFileSystem } from 'typescript/fs';
+import { API, type Snapshot } from 'typescript/sync';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { Select } from '@/shared/components/ui/select';
@@ -32,24 +32,15 @@ const VIRTUAL_TSX = '/select-gate/input.tsx';
 // A `.ts` file is parsed as TypeScript, not as TSX, because the two grammars disagree: `<T>(x)` is a type assertion in one and an unclosed element in the other. Feeding a `.ts` source to the TSX parser would turn an ordinary cast into "failed to parse" and take the whole guard down with it.
 const VIRTUAL_TS = '/select-gate/input.ts';
 
-const virtualFs: FileSystem = createVirtualFileSystem({
-  [VIRTUAL_TSCONFIG]: JSON.stringify({
-    compilerOptions: {
-      jsx: 'preserve',
-      noLib: true,
-    },
-    files: ['./input.tsx', './input.ts'],
-  }),
-  [VIRTUAL_TSX]: '',
-  [VIRTUAL_TS]: '',
+const VIRTUAL_TSCONFIG_TEXT = JSON.stringify({
+  compilerOptions: {
+    jsx: 'preserve',
+    noLib: true,
+  },
+  files: ['./input.tsx', './input.ts'],
 });
 
-const writeVirtualFile = virtualFs.writeFile;
-if (!writeVirtualFile) {
-  throw new Error('TypeScript 7 virtual filesystem is not writable');
-}
-
-const tsApi = new API({ cwd: '/', fs: virtualFs });
+const tsApi = new API({ cwd: '/' });
 
 let currentSnapshot: Snapshot | undefined;
 
@@ -64,17 +55,20 @@ let currentSnapshot: Snapshot | undefined;
  */
 const parseSource = (fileLabel: string, text: string): ts.SourceFile => {
   const target = fileLabel.endsWith('.tsx') ? VIRTUAL_TSX : VIRTUAL_TS;
-  writeVirtualFile(target, text);
-
-  const nextSnapshot =
-    currentSnapshot === undefined
-      ? tsApi.updateSnapshot({ openProjects: [VIRTUAL_TSCONFIG] })
-      : tsApi.updateSnapshot({ fileChanges: { changed: [target] } });
+  // A fresh snapshot per source, because updating the previous one can return its old tree.
+  const nextSnapshot = tsApi.createSnapshot({
+    fileSystem: createFileSystem([
+      [VIRTUAL_TSCONFIG, VIRTUAL_TSCONFIG_TEXT],
+      [VIRTUAL_TSX, target === VIRTUAL_TSX ? text : ''],
+      [VIRTUAL_TS, target === VIRTUAL_TS ? text : ''],
+    ]),
+    openProjects: [VIRTUAL_TSCONFIG],
+  });
 
   currentSnapshot?.dispose();
   currentSnapshot = nextSnapshot;
 
-  const project = nextSnapshot.getProject(VIRTUAL_TSCONFIG);
+  const project = nextSnapshot.getConfiguredProject(VIRTUAL_TSCONFIG);
   if (!project) {
     throw new Error(`TypeScript 7 did not load ${VIRTUAL_TSCONFIG}`);
   }

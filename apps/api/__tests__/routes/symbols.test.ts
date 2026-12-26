@@ -519,9 +519,7 @@ describeIfInfra('symbols router — per-symbol config override', () => {
   });
 
   it('no longer publishes the reserve path in the OpenAPI document', async () => {
-    // The route tests above prove the handler is gone; this pins the CONTRACT the generated client and the docs page are built from, which is a separate artifact and can outlive the handler.
-    //
-    // Generated from the fixture's own app rather than fetched over `/openapi.json`: `setupApp` mounts the routers but not the docs, and Hono refuses to add a route once its matcher is built, so a `mountDocs` call here throws. `app.doc()` is a `get` handler that returns exactly `getOpenAPIDocument(OPENAPI_DOC)`, so this is the same document the served path emits, from the same config object production passes.
+    // The route tests above prove the handler is gone; this pins the generated CONTRACT, which is a separate artifact and can outlive the handler.
     const doc = fx.app.getOpenAPIDocument(OPENAPI_DOC) as { paths?: Record<string, unknown> };
     const paths = Object.keys(doc.paths ?? {});
     // Anchor first: a sibling symbols path must still be published, so an empty or

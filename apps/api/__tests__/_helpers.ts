@@ -364,7 +364,7 @@ const resetSingletons = async (db: Queryable): Promise<void> => {
   await db.query(/* sql */ `insert into ai_provider_config (id) values (1)
     on conflict (id) do update set
       provider = 'anthropic',
-      anthropic_api_key = '', anthropic_oauth_token = '', anthropic_model = 'claude-sonnet-5',
+      anthropic_api_key = '', anthropic_oauth_token = '', anthropic_model = 'claude-sonnet-5-6',
       openai_base_url = 'http://host.docker.internal:11434/v1',
       openai_api_key = '', openai_model = ''`);
 };
@@ -503,7 +503,7 @@ export const setupApp = async (opts: SetupAppOptions = {}): Promise<ApiFixture> 
   app.route('/api/auth', authRouter(di));
   // The same mount list production uses, so no router can be reachable in one
   // and absent from the other. The WS upgrade router is excluded there too:
-  // hono/bun depends on the Bun global, which Vitest does not provide under
+  // @hono/bun depends on the Bun global, which Vitest does not provide under
   // Node. WS upgrade rejection is covered by __tests__/ws-upgrade.test.ts,
   // which runs under bun and skips otherwise.
   mountApiRouters(app, di);

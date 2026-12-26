@@ -23,7 +23,7 @@ import type { Env } from '../../src/types.js';
 
 import { HAS_INFRA, setupApp, type ApiFixture } from '../_helpers.js';
 
-// `hono/bun`, which `createApp` reaches through the WebSocket router, reads the `Bun` global at import; vitest runs under Node. Stubbed, as body-limit.test.ts does, so the real middleware chain can be built.
+// `@hono/bun`, which `createApp` reaches through the WebSocket router, reads the `Bun` global at import; vitest runs under Node. Stubbed, as body-limit.test.ts does, so the real middleware chain can be built.
 vi.stubGlobal('Bun', { write: async () => undefined });
 const { createApp } = await import('../../src/app.js');
 

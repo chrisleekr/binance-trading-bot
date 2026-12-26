@@ -1,17 +1,16 @@
 import type { MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
+import { answeringRouteIndex, trackAnsweringRoute } from 'lib/endpoint-route.js';
 import { Counter, Histogram, type Registry } from '@app/observability';
 import type { Env } from 'types.js';
 
 /**
- * HTTP request metrics for the API. The `route` label is the matched
- * route pattern (e.g. `/api/profiles/:id`), never the raw URL, so path
- * parameters cannot explode series cardinality. The `status` label
- * carries the error signal: `http_requests_total{status=~"5.."}` is the
- * 5xx rate, so no separate error counter is needed.
+ * HTTP request metrics for the API. The `route` label is the matched route pattern (e.g. `/api/profiles/:id`), never the raw URL, so path parameters cannot explode series cardinality. The `status` label carries the error signal: `http_requests_total{status=~"5.."}` is the 5xx rate, so no separate error counter is needed.
  *
- * `app.onError` converts a thrown handler error into a response before
- * `next()` resolves, so `c.res.status` is always the final status the
- * client sees — including for errored requests.
+ * `app.onError` converts a thrown handler error into a response before `next()` resolves, so `c.res.status` is always the final status the client sees — including for errored requests.
+ *
+ * @param registry - Where both series are registered. Call once per registry, because a second registration of the same name throws.
+ * @returns Middleware to mount outermost, so the latency covers the whole chain.
  */
 export const httpMetrics = (registry: Registry): MiddlewareHandler<Env> => {
   const requests = new Counter({
@@ -29,12 +28,13 @@ export const httpMetrics = (registry: Registry): MiddlewareHandler<Env> => {
   });
   return async (c, next) => {
     const start = performance.now();
+    trackAnsweringRoute(c);
     try {
       await next();
     } finally {
       const labels = {
         method: c.req.method,
-        route: c.req.routePath,
+        route: routePath(c, answeringRouteIndex(c)),
         status: String(c.res.status),
       };
       requests.inc(labels);

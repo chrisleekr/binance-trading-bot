@@ -5,9 +5,9 @@ import * as Contracts from '@app/contracts';
 import { isDecimalStringSchema } from '@app/contracts';
 // Deep path, not the package index: this needs the exports of the ONE module that owns the decimal contract, and the index folds them in with sixty other modules' exports. The registration check below is only fail-closed if it sees every export of that module, including ones added after this was written.
 import * as DecimalModule from '@app/contracts/src/decimal.js';
-import * as ts from 'typescript/unstable/ast';
-import { createVirtualFileSystem, type FileSystem } from 'typescript/unstable/fs';
-import { API, type Snapshot } from 'typescript/unstable/sync';
+import * as ts from 'typescript/ast';
+import { createFileSystem } from 'typescript/fs';
+import { API, type Snapshot } from 'typescript/sync';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 // Same budget as the sibling filesystem-walking guard: parsing every TSX file with the compiler API competes with the rest of the parallel web suite for CPU, so the walk needs headroom above vitest's per-test default.
@@ -26,38 +26,32 @@ const ANCHOR = 'apps/web/src/features/account/routes/account.dust-transfer.tsx';
 const VIRTUAL_TSCONFIG = '/decimal-gate/tsconfig.json';
 const VIRTUAL_SOURCE = '/decimal-gate/input.tsx';
 
-const virtualFs: FileSystem = createVirtualFileSystem({
-  [VIRTUAL_TSCONFIG]: JSON.stringify({
-    compilerOptions: {
-      jsx: 'preserve',
-      noLib: true,
-    },
-    files: ['./input.tsx'],
-  }),
-  [VIRTUAL_SOURCE]: '',
+const VIRTUAL_TSCONFIG_TEXT = JSON.stringify({
+  compilerOptions: {
+    jsx: 'preserve',
+    noLib: true,
+  },
+  files: ['./input.tsx'],
 });
 
-const writeVirtualFile = virtualFs.writeFile;
-if (!writeVirtualFile) {
-  throw new Error('TypeScript 7 virtual filesystem is not writable');
-}
-
-const tsApi = new API({ cwd: '/', fs: virtualFs });
+const tsApi = new API({ cwd: '/' });
 
 let currentSnapshot: Snapshot | undefined;
 
 const parseSource = (fileLabel: string, text: string): ts.SourceFile => {
-  writeVirtualFile(VIRTUAL_SOURCE, text);
-
-  const nextSnapshot =
-    currentSnapshot === undefined
-      ? tsApi.updateSnapshot({ openProjects: [VIRTUAL_TSCONFIG] })
-      : tsApi.updateSnapshot({ fileChanges: { changed: [VIRTUAL_SOURCE] } });
+  // A fresh snapshot per source, because updating the previous one can return its old tree.
+  const nextSnapshot = tsApi.createSnapshot({
+    fileSystem: createFileSystem([
+      [VIRTUAL_TSCONFIG, VIRTUAL_TSCONFIG_TEXT],
+      [VIRTUAL_SOURCE, text],
+    ]),
+    openProjects: [VIRTUAL_TSCONFIG],
+  });
 
   currentSnapshot?.dispose();
   currentSnapshot = nextSnapshot;
 
-  const project = nextSnapshot.getProject(VIRTUAL_TSCONFIG);
+  const project = nextSnapshot.getConfiguredProject(VIRTUAL_TSCONFIG);
   if (!project) {
     throw new Error(`TypeScript 7 did not load ${VIRTUAL_TSCONFIG}`);
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import Decimal from 'decimal.js';
 import type { Candle } from '@app/strategy-core';
 import {
@@ -177,8 +177,8 @@ describe('property tests', () => {
         return mkCandle(mid1.toString(), hi.toString(), lo.toString(), mid2.toString());
       });
 
-  it('sma(period) is bounded by min and max close in the window', () => {
-    fc.assert(
+  it('sma(period) is bounded by min and max close in the window', async () => {
+    await fc.assert(
       fc.property(fc.array(candleArb(), { minLength: 1, maxLength: 30 }), (w) => {
         const period = w.length < 5 ? w.length : 5;
         const v = sma(w, period);
@@ -192,8 +192,8 @@ describe('property tests', () => {
     );
   });
 
-  it('lowestLow ≤ highestHigh on every non-empty window', () => {
-    fc.assert(
+  it('lowestLow ≤ highestHigh on every non-empty window', async () => {
+    await fc.assert(
       fc.property(fc.array(candleArb(), { minLength: 1, maxLength: 30 }), (w) => {
         expect(lowestLow(w).lessThanOrEqualTo(highestHigh(w))).toBe(true);
       }),
@@ -201,8 +201,8 @@ describe('property tests', () => {
     );
   });
 
-  it('ema on a constant window equals that constant', () => {
-    fc.assert(
+  it('ema on a constant window equals that constant', async () => {
+    await fc.assert(
       fc.property(finiteDecimal(), fc.integer({ min: 2, max: 10 }), (val, period) => {
         const w = mkWindow(Array.from({ length: period + 5 }, () => val));
         expect(ema(w, period).equals(new Decimal(val))).toBe(true);

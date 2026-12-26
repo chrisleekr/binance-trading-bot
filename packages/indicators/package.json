@@ -24,6 +24,6 @@
     "decimal.js": "~10.6.0"
   },
   "devDependencies": {
-    "fast-check": "~4.11.0"
+    "fast-check": "~5.0.1"
   }
 }

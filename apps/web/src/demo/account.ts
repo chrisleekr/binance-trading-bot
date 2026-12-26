@@ -41,7 +41,7 @@ export const apiKey = () =>
 export const aiProvider = () =>
   ({
     provider: 'anthropic',
-    anthropic: { model: 'claude-sonnet-5', hasApiKey: false, hasOauthToken: false },
+    anthropic: { model: 'claude-sonnet-5-6', hasApiKey: false, hasOauthToken: false },
     openai: { baseUrl: 'http://host.docker.internal:11434/v1', model: '', hasApiKey: false },
   }) satisfies z.input<typeof AiProviderConfigView>;
 

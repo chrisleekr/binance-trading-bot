@@ -11,8 +11,8 @@
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as ts from 'typescript/unstable/ast';
-import { API } from 'typescript/unstable/sync';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB_ROOT = resolve(HERE, '..', '..');
@@ -45,10 +45,10 @@ export interface RepoAstReader {
  */
 export const createRepoAstReader = (): RepoAstReader => {
   const api = new API({ cwd: DB_ROOT });
-  const snapshot = api.updateSnapshot({
+  const snapshot = api.createSnapshot({
     openProjects: [DB_TSCONFIG],
   });
-  const project = snapshot.getProject(DB_TSCONFIG);
+  const project = snapshot.getConfiguredProject(DB_TSCONFIG);
 
   if (!project) {
     api.close();

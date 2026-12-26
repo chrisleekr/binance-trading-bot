@@ -48,7 +48,7 @@ describeIfInfra('ai-provider router', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as View;
     expect(body.provider).toBe('anthropic');
-    expect(body.anthropic.model).toBe('claude-sonnet-5');
+    expect(body.anthropic.model).toBe('claude-sonnet-5-6');
     expect(body.anthropic.hasApiKey).toBe(false);
     expect(body.openai.baseUrl).toContain('11434');
     // Never leaks a raw secret field.

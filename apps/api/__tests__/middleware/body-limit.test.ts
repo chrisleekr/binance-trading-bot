@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMetricsRegistry } from '@app/observability';
 import type { DI } from '../../src/di.js';
 
-// `hono/bun` destructures `Bun.write` at module scope, and vitest runs this suite under Node. Two modules `createApp` pulls in import it — the WS router and the static-asset server — so the global is stubbed rather than either module mocked: stubbing keeps the real `createApp` and the real middleware chain, which is the whole point of this file. `mount.ts` excludes the WS router from the shared mount list for the same underlying reason.
+// `@hono/bun` destructures `Bun.write` at module scope, and vitest runs this suite under Node. Two modules `createApp` pulls in import it — the WS router and the static-asset server — so the global is stubbed rather than either module mocked: stubbing keeps the real `createApp` and the real middleware chain, which is the whole point of this file. `mount.ts` excludes the WS router from the shared mount list for the same underlying reason.
 vi.stubGlobal('Bun', { write: async () => undefined });
 
 const { createApp } = await import('../../src/app.js');

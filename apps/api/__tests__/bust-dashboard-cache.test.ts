@@ -138,6 +138,30 @@ describe('bustDashboardCache middleware', () => {
     expect(del).toHaveBeenCalledTimes(1);
   });
 
+  it('busts when a catch-all is registered after the endpoint', async () => {
+    // Production registers the SPA static handler on '*' after every API route; the params must still come from the endpoint that answered.
+    const del = vi.fn(async () => 1);
+    const fakeRedis = { raw: () => ({ del }) } as unknown as ScopedRedis;
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => {
+      c.set('userId', userId);
+      await next();
+    });
+    app.use('*', bustDashboardCache(fakeRedis));
+    app.post('/accounts/:accountId/profiles/:profileId/start', (c) => c.body(null, 204));
+    app.use('*', async (_c, next) => {
+      await next();
+    });
+
+    const res = await app.request(`/accounts/${accountId}/profiles/p1/start`, { method: 'POST' });
+    expect(res.status).toBe(204);
+    const keys = keysFromCall(del.mock.calls[0] ?? []);
+    expect(keys).toContain(dashboardAggregateCacheKey(accountId));
+    expect(keys).toContain(
+      profileKey({ accountId, profileId: 'p1' as ProfileId }, 'dashboardCache'),
+    );
+  });
+
   // Production fidelity: the unit cases above use plain Hono. Production mounts
   // on OpenAPIHono (createApiHono) with routes on a child router joined via
   // app.route('/api/accounts/:accountId', child) and declared with {profileId}

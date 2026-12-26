@@ -1,6 +1,6 @@
 import { asAccountId, asProfileId, asUserId } from '@app/contracts';
 import { eventsChannelKey, eventsStreamKey, ProfileNotOwnedError, scopeProfile } from '@app/db';
-import { createBunWebSocket } from 'hono/bun';
+import { createBunWebSocket } from '@hono/bun';
 import type { ServerWebSocket } from 'bun';
 import type { DI } from 'di.js';
 import { replayMissed } from 'ws/replay.js';
