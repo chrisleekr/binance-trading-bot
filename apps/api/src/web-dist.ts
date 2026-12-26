@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { NotFoundHandler } from 'hono';
 
 // Pure SPA-serving helpers (no Bun runtime), so they load under the Node test
-// environment. The hono/bun static handlers live in web-static.ts.
+// environment. The @hono/bun static handlers live in web-static.ts.
 
 // Cache policy mirrors the retired apps/web/nginx.conf: content-hashed
 // /assets/* bundles and media files are immutable for a year; the app shell,
@@ -25,7 +25,7 @@ export interface WebDist {
   indexHtml: string;
 }
 
-// Hono notFound handler splitting unmatched routes: an /api/* path or any request that is not GET/HEAD returns the JSON error envelope, and only a GET/HEAD of another path renders index.html (no-store) for client-side deep-links. The HTML shell is never sent to a client that JSON-parses it: a POST answered 200 with the shell hid a failed OAuth token refresh from the client. Mounted after every /api router so it never shadows one. Type-only hono import keeps this module free of the Bun-only hono/bun handlers.
+// Hono notFound handler splitting unmatched routes: an /api/* path or any request that is not GET/HEAD returns the JSON error envelope, and only a GET/HEAD of another path renders index.html (no-store) for client-side deep-links. The HTML shell is never sent to a client that JSON-parses it: a POST answered 200 with the shell hid a failed OAuth token refresh from the client. Mounted after every /api router so it never shadows one. Type-only hono import keeps this module free of the Bun-only @hono/bun handlers.
 export const spaNotFound =
   (indexHtml: string): NotFoundHandler =>
   (c) =>

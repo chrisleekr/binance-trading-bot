@@ -13,7 +13,7 @@ permissions:
   issues: write
 
 env:
-  BUN_VERSION: 1.4.5
+  BUN_VERSION: 1.5.0
 
 jobs:
   # Real testnet exercise of the e2e suite. PR CI uses nock-mocked Binance;
@@ -24,7 +24,7 @@ jobs:
     name: testnet-e2e
     runs-on: ubuntu-26.04
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
     steps:
       - uses: actions/checkout@v7
       # setup-bun unzips the release archive; the Playwright image ships no
@@ -71,7 +71,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
     steps:
       - uses: actions/checkout@v7
         with:

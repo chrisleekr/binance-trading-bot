@@ -386,11 +386,7 @@ const deleteRouteDef = createRoute({
 // body. `.catch('safe')` (not `.default`) so an absent OR unrecognised value both
 // fall back to safe rather than 400ing.
 //
-// The `.openapi()` metadata is load-bearing, not decoration: a `ZodCatch` is opaque
-// to the OpenAPI generator ("Unknown zod object type"), and one undocumentable
-// schema takes the WHOLE document down — `/api/docs` and `/openapi.json` 500 for
-// every route, not just this one. Declaring the wire shape here keeps the catch's
-// leniency and the document.
+// The `.openapi()` metadata is load-bearing, not decoration: a `ZodCatch` is opaque to the OpenAPI generator ("Unknown zod object type"), and one undocumentable schema makes generation throw for every route, not just this one, which breaks the lint gate and tests that read the document. Declaring the wire shape here keeps the catch's leniency and the document.
 const ImproveModeQuery = z.object({
   mode: ImproveConfigMode.catch('safe').openapi({
     type: 'string',
@@ -726,7 +722,7 @@ export const backtestsRouter = (di: DI): ApiHono => {
     }
     // Lenient per-item parse: keep the well-formed suggestions, dropping any
     // malformed one instead of rejecting the whole paste — the same tolerance
-    // the server tool-call path uses.
+    // the server path uses.
     const advice = parseImproveConfigModelOutput(parsed);
     // `dropped` is always recomputed here from the strategy schema; any `dropped`
     // the pasted reply happened to carry is untrusted and deliberately ignored.

@@ -15,7 +15,6 @@ import { authRouter } from './routes/auth.js';
 import { mountMcpRoutes } from './routes/mcp.js';
 import { mountApiRouters, ACCOUNT_BASE } from './routes/mount.js';
 import { createWsRouter } from './routes/ws.js';
-import { mountDocs } from './routes/docs.js';
 import { resolveWebDist, spaNotFound } from './web-dist.js';
 import { assetsHandler, rootStaticHandler } from './web-static.js';
 import { createApiHono, type ApiHono } from './types.js';
@@ -89,11 +88,6 @@ export const createApp = (di: DI): AppHandle => {
 
   const ws = createWsRouter(di);
   app.route(ACCOUNT_BASE, ws.router);
-
-  // OpenAPI document + Swagger UI. Mounted last so it picks up every route
-  // already attached. The WS upgrade route is registered via plain `.get()`
-  // (not `.openapi()`) so it does NOT appear in the spec.
-  mountDocs(app);
 
   // SPA serving, mounted after every /api router so it can never shadow one.
   // rootStaticHandler serves the remaining static files (favicon, manifest,

@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import * as ts from 'typescript/unstable/ast';
-import { API } from 'typescript/unstable/sync';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
 import { describe, expect, it } from 'vitest';
 
 import config from '../vitest.config.js';
@@ -73,16 +73,13 @@ const provisionerReferences = (file: string): string[] =>
 /**
  * Counts the arguments on every executable `beforeAll` call in one test file so comments and alternate timeout literals cannot satisfy the invariant.
  *
- * @param file - Absolute test-file path parsed by the TypeScript project service.
+ * @param file - Absolute test-file path parsed by TypeScript.
  * @returns One argument count per `beforeAll` call in source order.
  */
 const beforeAllArgumentCounts = (file: string): number[] => {
   const api = new API({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
   try {
-    const snapshot = api.updateSnapshot({ openFiles: [file] });
-    const project = snapshot.getDefaultProjectForFile(file);
-    const source = project?.program.getSourceFile(file);
-    if (!source) throw new Error(`TypeScript did not load ${file}`);
+    const source = api.createSourceFileFromFile(file).sourceFile;
 
     const counts: number[] = [];
     const visit = (node: ts.Node): void => {

@@ -1,4 +1,4 @@
-import { serveStatic } from 'hono/bun';
+import { serveStatic } from '@hono/bun';
 import type { MiddlewareHandler } from 'hono';
 
 import { cacheControlFor } from './web-dist.js';

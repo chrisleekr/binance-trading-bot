@@ -129,7 +129,7 @@ export function AiProviderCard(): React.JSX.Element {
                 value={anthropicModel}
                 disabled={busy}
                 onChange={(e) => setAnthropicModel(e.target.value)}
-                placeholder="claude-sonnet-5"
+                placeholder="claude-sonnet-5-6"
               />
             </div>
             <div className="space-y-1">

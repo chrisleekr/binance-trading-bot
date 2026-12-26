@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as ts from 'typescript/unstable/ast';
-import { createVirtualFileSystem, type FileSystem } from 'typescript/unstable/fs';
-import { API, type Snapshot } from 'typescript/unstable/sync';
+import * as ts from 'typescript/ast';
+import { createFileSystem } from 'typescript/fs';
+import { API, type Snapshot } from 'typescript/sync';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 // Filesystem-walking guard test: parsing ~190 TSX files with the compiler API
@@ -30,47 +30,32 @@ const SRC_ROOT = resolve(HERE, '..', 'src');
 const VIRTUAL_TSCONFIG = '/loading-gate/tsconfig.json';
 const VIRTUAL_SOURCE = '/loading-gate/input.tsx';
 
-const virtualFs: FileSystem = createVirtualFileSystem({
-  [VIRTUAL_TSCONFIG]: JSON.stringify({
-    compilerOptions: {
-      jsx: 'preserve',
-      noLib: true,
-    },
-    files: ['./input.tsx'],
-  }),
-  [VIRTUAL_SOURCE]: '',
+const VIRTUAL_TSCONFIG_TEXT = JSON.stringify({
+  compilerOptions: {
+    jsx: 'preserve',
+    noLib: true,
+  },
+  files: ['./input.tsx'],
 });
 
-const writeVirtualFile = virtualFs.writeFile;
-if (!writeVirtualFile) {
-  throw new Error('TypeScript 7 virtual filesystem is not writable');
-}
-
-const tsApi = new API({
-  cwd: '/',
-  fs: virtualFs,
-});
+const tsApi = new API({ cwd: '/' });
 
 let currentSnapshot: Snapshot | undefined;
 
 const parseSource = (fileLabel: string, text: string): ts.SourceFile => {
-  writeVirtualFile(VIRTUAL_SOURCE, text);
-
-  const nextSnapshot =
-    currentSnapshot === undefined
-      ? tsApi.updateSnapshot({
-          openProjects: [VIRTUAL_TSCONFIG],
-        })
-      : tsApi.updateSnapshot({
-          fileChanges: {
-            changed: [VIRTUAL_SOURCE],
-          },
-        });
+  // A fresh snapshot per source, because updating the previous one can return its old tree.
+  const nextSnapshot = tsApi.createSnapshot({
+    fileSystem: createFileSystem([
+      [VIRTUAL_TSCONFIG, VIRTUAL_TSCONFIG_TEXT],
+      [VIRTUAL_SOURCE, text],
+    ]),
+    openProjects: [VIRTUAL_TSCONFIG],
+  });
 
   currentSnapshot?.dispose();
   currentSnapshot = nextSnapshot;
 
-  const project = nextSnapshot.getProject(VIRTUAL_TSCONFIG);
+  const project = nextSnapshot.getConfiguredProject(VIRTUAL_TSCONFIG);
   if (!project) {
     throw new Error(`TypeScript 7 did not load ${VIRTUAL_TSCONFIG}`);
   }

@@ -521,8 +521,9 @@ describe('useOutcomeBanner', () => {
     act(() => result.current.watch(FIRST_ID, AT));
     await waitFor(() => expect(banners).toHaveLength(1));
     expect(banners[0]).toEqual({ kind: 'err', message: 'Your action did not run: no funds' });
-    // Cleared, so a later unrelated row cannot re-fire the banner.
-    expect(result.current.outcome).toBeNull();
+    // Cleared, so a later unrelated row cannot re-fire the banner. `clear()` runs inside the effect that pushed the banner, so the cleared state arrives on a later render; reading it synchronously races that render.
+    await waitFor(() => expect(result.current.outcome).toBeNull());
+    expect(banners).toHaveLength(1);
   });
 
   it('marks an `applied` outcome as a success', async () => {

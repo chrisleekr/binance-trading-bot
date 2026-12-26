@@ -61,6 +61,33 @@ describe('httpMetrics middleware', () => {
     expect(body).toMatch(/http_requests_total\{[^}]*route="\/api\/profiles\/:id"/);
   });
 
+  it('labels the endpoint, not a catch-all registered after it', async () => {
+    // Production registers the SPA static handler on '*' after every API route, so the last matched route is that catch-all, not the endpoint that answered.
+    const registry = createMetricsRegistry({ service: 'api-test' }).registry;
+    const app = new Hono<Env>();
+    app.use('*', httpMetrics(registry));
+    app.get('/ok', (c) => c.text('ok'));
+    app.use('*', async (_c, next) => {
+      await next();
+    });
+    await app.request('/ok');
+    const body = await registry.metrics();
+    expect(body).toMatch(/http_requests_total\{[^}]*route="\/ok"[^}]*status="200"/);
+  });
+
+  it('labels the endpoint that answered when a later pattern also matches', async () => {
+    // An endpoint never calls next(), so of two matching endpoints only the first registered one runs.
+    const registry = createMetricsRegistry({ service: 'api-test' }).registry;
+    const app = new Hono<Env>();
+    app.use('*', httpMetrics(registry));
+    app.get('/profiles/summary', (c) => c.text('summary'));
+    app.get('/profiles/:id', (c) => c.text(c.req.param('id')));
+    await app.request('/profiles/summary');
+    const body = await registry.metrics();
+    expect(body).toMatch(/http_requests_total\{[^}]*route="\/profiles\/summary"/);
+    expect(body).not.toContain('route="/profiles/:id"');
+  });
+
   it('records an unmatched 404 request without throwing', async () => {
     const { app, registry } = buildApp();
     const res = await app.request('/no-such-path');

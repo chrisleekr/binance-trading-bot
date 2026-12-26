@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface StreamReq {
   system: { type: string; text: string; cache_control?: unknown }[];
-  tools: { name: string; description: string; input_schema: unknown }[];
-  tool_choice: { type: string; name: string };
+  tools?: unknown;
+  tool_choice?: unknown;
+  output_config: { format: { type: string; schema: unknown } };
   max_tokens: number;
   messages: { role: string; content: string }[];
 }
@@ -34,7 +35,6 @@ import {
 
 const req = {
   name: 'emit',
-  description: 'produce the thing',
   systemText: 'sys',
   user: 'u',
   schema: { type: 'object' },
@@ -44,7 +44,15 @@ const req = {
 beforeEach(() => {
   streamCalls.length = 0;
   ctorArgs.length = 0;
-  nextFinal = { stop_reason: 'tool_use', content: [{ type: 'tool_use', input: { ok: 1 } }] };
+  // An earlier text block can hold unfinished JSON, so the client has to pick the last one.
+  nextFinal = {
+    stop_reason: 'end_turn',
+    content: [
+      { type: 'thinking', thinking: '', signature: 's' },
+      { type: 'text', text: '{"ok":' },
+      { type: 'text', text: '{"ok":1}' },
+    ],
+  };
 });
 
 describe('buildSystemBlocks', () => {
@@ -72,15 +80,18 @@ describe('createAnthropicClient', () => {
     await expect(client.generateStructured(req)).rejects.toThrow(/no credential/);
   });
 
-  it('forces the tool call and returns its input on the API-key path', async () => {
+  it('requests the schema without a forced tool and returns the parsed JSON on the API-key path', async () => {
     const client = createAnthropicClient({ apiKey: 'sk-test', oauthToken: '', model: 'm' });
     const out = await client.generateStructured(req);
     expect(out).toEqual({ ok: 1 });
     expect(ctorArgs[0]).toEqual({ apiKey: 'sk-test' });
     const call = streamCalls[0];
-    expect(call.tool_choice).toEqual({ type: 'tool', name: 'emit' });
-    expect(call.tools[0].input_schema).toEqual({ type: 'object' });
-    expect(call.max_tokens).toBe(128);
+    expect(call).not.toHaveProperty('tools');
+    expect(call).not.toHaveProperty('tool_choice');
+    expect(call.output_config).toEqual({
+      format: { type: 'json_schema', schema: { type: 'object' } },
+    });
+    expect(call.max_tokens).toBe(256);
     // API-key path: no identifier block, just the cached caller block.
     expect(call.system).toEqual([
       { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
@@ -100,9 +111,18 @@ describe('createAnthropicClient', () => {
     await expect(client.generateStructured(req)).rejects.toThrow(/truncated/);
   });
 
-  it('throws when the model returns no tool call', async () => {
-    nextFinal = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }] };
+  it.each(['refusal', 'schema_enforcement_failed'])(
+    'reports %s instead of parsing the partial JSON',
+    async (stop_reason) => {
+      nextFinal = { stop_reason, content: [{ type: 'text', text: '{"ok":1}' }] };
+      const client = createAnthropicClient({ apiKey: 'sk-test', oauthToken: '', model: 'm' });
+      await expect(client.generateStructured(req)).rejects.toThrow(stop_reason);
+    },
+  );
+
+  it('throws when the model returns no text', async () => {
+    nextFinal = { stop_reason: 'end_turn', content: [] };
     const client = createAnthropicClient({ apiKey: 'sk-test', oauthToken: '', model: 'm' });
-    await expect(client.generateStructured(req)).rejects.toThrow(/did not return the forced tool/);
+    await expect(client.generateStructured(req)).rejects.toThrow(/returned no text/);
   });
 });

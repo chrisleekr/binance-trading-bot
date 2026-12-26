@@ -17,7 +17,7 @@ export const aiProviderConfig = pgTable(
     provider: text('provider').notNull().default('anthropic'),
     anthropicApiKey: text('anthropic_api_key').notNull().default(''),
     anthropicOauthToken: text('anthropic_oauth_token').notNull().default(''),
-    anthropicModel: text('anthropic_model').notNull().default('claude-sonnet-5'),
+    anthropicModel: text('anthropic_model').notNull().default('claude-sonnet-5-6'),
     openaiBaseUrl: text('openai_base_url')
       .notNull()
       .default('http://host.docker.internal:11434/v1'),

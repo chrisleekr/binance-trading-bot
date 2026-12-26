@@ -98,5 +98,6 @@
   "0097_single_auth_user.sql": "f51a7d8ed935c8f2a5d4366080a36b393605fe0787aa260a35d7ebcdbef04018",
   "0098_auth_security_hardening.sql": "5a02d0a4e9a79bc3242cfbeb6a3e97f7228553719d0f020770e9bbc1e662fb6f",
   "0099_account_provider_email.sql": "0f3506b7cc7cfb1420488579d8ac5116dfa7d1a1ae41f2a8da1c3d5c51c30a44",
-  "0100_profile_baseline_pinned_at.sql": "3424b59dc9a8a009c21af6efc9f10fbe0a3f2ea7981f0df603d5ccab31f131bd"
+  "0100_profile_baseline_pinned_at.sql": "3424b59dc9a8a009c21af6efc9f10fbe0a3f2ea7981f0df603d5ccab31f131bd",
+  "0101_anthropic_model_sonnet_5_6.sql": "f7e063ee1774c857bd015f1495a6d0a638e4d7eebb3c0e7ad7bddcc439d09f26"
 }

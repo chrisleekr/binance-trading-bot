@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as ts from 'typescript/unstable/ast';
-import { createVirtualFileSystem, type FileSystem } from 'typescript/unstable/fs';
-import { API, type Checker } from 'typescript/unstable/sync';
+import * as ts from 'typescript/ast';
+import { createFileSystem } from 'typescript/fs';
+import { API, type Checker } from 'typescript/sync';
 import { describe, expect, it } from 'vitest';
 
 const helpersSource = readFileSync(new URL('./_helpers.ts', import.meta.url), 'utf8');
@@ -139,16 +139,14 @@ const borrowerTerminationViolations = (
 const virtualBorrowerViolations = (text: string): string[] => {
   const config = '/redis-borrower/tsconfig.json';
   const input = '/redis-borrower/input.ts';
-  const fs: FileSystem = createVirtualFileSystem({
-    [config]: JSON.stringify({ compilerOptions: { noLib: true }, files: ['./input.ts'] }),
-    [input]: text,
-  });
-  const writeFile = fs.writeFile;
-  if (!writeFile) throw new Error('TypeScript virtual filesystem is not writable');
-  const api = new API({ cwd: '/', fs });
+  const fileSystem = createFileSystem([
+    [config, JSON.stringify({ compilerOptions: { noLib: true }, files: ['./input.ts'] })],
+    [input, text],
+  ]);
+  const api = new API({ cwd: '/' });
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [config] });
-    const project = snapshot.getProject(config);
+    const snapshot = api.createSnapshot({ fileSystem, openProjects: [config] });
+    const project = snapshot.getConfiguredProject(config);
     const source = project?.program.getSourceFile(input);
     if (!project || !source) throw new Error('TypeScript did not load the Redis borrower fixture');
     const diagnostics = project.program.getSyntacticDiagnostics(input);
@@ -168,12 +166,21 @@ const virtualBorrowerViolations = (text: string): string[] => {
 const repositoryBorrowerViolations = (): string[] => {
   const api = new API({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
   try {
-    const snapshot = api.updateSnapshot({ openFiles: apiTestFiles.map(({ path }) => path) });
+    // TypeScript 7.1 crashes when `openFiles` names a file its nearest tsconfig excludes, and the API tsconfig excludes the tests.
+    const snapshot = api.createSnapshot({
+      createPrograms: [
+        {
+          rootFiles: apiTestFiles.map(({ path }) => path),
+          compilerOptions: { noLib: true, noResolve: true },
+        },
+      ],
+    });
+    const project = snapshot.getProject(snapshot.operation.createdPrograms[0].id);
+    if (!project) throw new Error('TypeScript did not create the API test program');
     const violations: string[] = [];
     for (const { file, path } of apiTestFiles) {
-      const project = snapshot.getDefaultProjectForFile(path);
-      const source = project?.program.getSourceFile(path);
-      if (!project || !source) throw new Error(`TypeScript did not load ${file}`);
+      const source = project.program.getSourceFile(path);
+      if (!source) throw new Error(`TypeScript did not load ${file}`);
       violations.push(...borrowerTerminationViolations(source, project.checker, file));
     }
     return violations;

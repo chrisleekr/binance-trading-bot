@@ -24,8 +24,8 @@
 
 services:
   postgres:
-    # TimescaleDB 2.32.1. Shared with the ordinary Testcontainers runtime pin so integration tests exercise the deployed extension surface; packages/testcontainers/__tests__/timescaledb-image-pin.test.ts fails if they drift.
-    image: timescale/timescaledb:2.32.1-pg17@sha256:2f5e6969faa5cd7f4b075d65f124e30dc50d456b7b807e5c1acd9d51ba7df51c
+    # TimescaleDB 2.32.3. Shared with the ordinary Testcontainers runtime pin so integration tests exercise the deployed extension surface; packages/testcontainers/__tests__/timescaledb-image-pin.test.ts fails if they drift.
+    image: timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-binance_trading_bot}
@@ -46,8 +46,8 @@ services:
       options: { max-size: 100m, max-file: '5' }
 
   redis:
-    # Pinned: redis:8.12.0-alpine @ 2026-12-01
-    image: redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    # Pinned: redis:8.12.2-alpine @ 2026-12-22
+    image: redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     command:
       - 'sh'

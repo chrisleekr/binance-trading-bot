@@ -1,4 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
+import { endpointRouteIndex } from 'lib/endpoint-route.js';
 import { Counter, Histogram, type Registry } from '@app/observability';
 import type { Env } from 'types.js';
 
@@ -32,9 +34,11 @@ export const httpMetrics = (registry: Registry): MiddlewareHandler<Env> => {
     try {
       await next();
     } finally {
+      // An unmatched request (404) has no endpoint, so it is labelled with this middleware's own bounded `'*'` pattern.
+      const endpoint = endpointRouteIndex(c);
       const labels = {
         method: c.req.method,
-        route: c.req.routePath,
+        route: endpoint >= 0 ? routePath(c, endpoint) : routePath(c),
         status: String(c.res.status),
       };
       requests.inc(labels);

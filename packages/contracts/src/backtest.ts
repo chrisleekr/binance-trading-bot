@@ -795,13 +795,13 @@ export function mergeImproveResponses(
 }
 
 /**
- * Repair a model's raw advisor output before schema validation. Forced
- * `tool_choice` does not guarantee a well-typed tool input: some models
- * (observed on claude-sonnet-5) serialize the `suggestions` array as a JSON
+ * Repair a model's raw advisor output before schema validation. A manual reply
+ * has no enforced schema, and an OpenAI-compatible endpoint may not hold a model
+ * to it: some models (observed on claude-sonnet-5) serialize the `suggestions` array as a JSON
  * string, or stuff the whole `{summary, suggestions}` object into that string,
  * and omit `summary`. Coerce those shapes back; leave anything else untouched so
  * a genuinely malformed reply still fails `ImproveConfigResponseSchema.parse`
- * with a clear field path. Applied by both the server tool-call path and the
+ * with a clear field path. Applied by both the server path and the
  * manual paste-back path so one repair covers every model on either entry point.
  */
 export function coerceImproveConfigModelShape(raw: unknown): unknown {
@@ -835,9 +835,9 @@ export function coerceImproveConfigModelShape(raw: unknown): unknown {
  * tolerating per-suggestion malformation. First {@link coerceImproveConfigModelShape}
  * repairs the top-level shape, then each suggestion is validated on its own and
  * the malformed ones are dropped rather than failing the whole response — a
- * forced tool call can still return one bad item (empty `changes`, wrong-typed
+ * model can still return one bad item (empty `changes`, wrong-typed
  * field) amid good ones, and one bad item must not sink the rest. Shared by the
- * server tool-call path and the manual paste-back path. The route re-validates
+ * server path and the manual paste-back path. The route re-validates
  * each surviving suggestion's patched config against the strategy schema after
  * this (that is where out-of-bounds values become `dropped`); this step only
  * enforces the suggestion's own wire shape.

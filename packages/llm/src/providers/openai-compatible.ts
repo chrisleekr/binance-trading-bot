@@ -7,8 +7,7 @@ const REQUEST_TIMEOUT_MS = 120_000;
  * Generic client for any endpoint speaking the OpenAI Chat Completions API:
  * Ollama (the documented default), vLLM, LM Studio, OpenRouter, OpenAI. Structured
  * output uses `response_format: { type: 'json_schema' }` — the portable mechanism,
- * since Ollama's OpenAI-compat endpoint does not support `tool_choice` (so a forced
- * tool call is not an option off Anthropic). Hand-rolled `fetch` keeps this free of
+ * since Ollama's OpenAI-compat endpoint does not support `tool_choice`. Hand-rolled `fetch` keeps this free of
  * an extra SDK dependency.
  *
  * `strict` is left off: the existing assist schemas are not in OpenAI's strict-mode

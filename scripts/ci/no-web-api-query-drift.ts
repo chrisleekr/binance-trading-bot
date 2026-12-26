@@ -3,8 +3,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { collectOrExit } from './lib/walk.mjs';
 
-import { API } from 'typescript/unstable/async';
-import * as ts from 'typescript/unstable/ast';
+import { API, type Snapshot } from 'typescript/async';
+import * as ts from 'typescript/ast';
 import type {
   CallExpression,
   Expression,
@@ -12,7 +12,7 @@ import type {
   ObjectLiteralExpression,
   PropertyAssignment,
   SourceFile,
-} from 'typescript/unstable/ast';
+} from 'typescript/ast';
 
 interface SourceContext {
   readonly file: string;
@@ -826,7 +826,7 @@ const walkWebFiles = (): string[] =>
  * @returns Parsed source and its relative file name.
  */
 const loadContext = async (
-  snapshot: Awaited<ReturnType<API['updateSnapshot']>>,
+  snapshot: Snapshot,
   file: string,
   base: string,
 ): Promise<SourceContext> => {
@@ -1028,7 +1028,7 @@ export const scanEveryWebCall = async (): Promise<{
   );
   const compiler = new API({ cwd: repoRoot });
   try {
-    const snapshot = await compiler.updateSnapshot({ openFiles: webFiles });
+    const snapshot = await compiler.createSnapshot({ openFiles: webFiles });
     const calls: WebCall[] = [];
     const violations: string[] = [];
     for (const file of webFiles) {
@@ -1062,7 +1062,7 @@ const main = async (): Promise<void> => {
     ],
   }).sort();
   const compiler = new API({ cwd: repoRoot });
-  const snapshot = await compiler.updateSnapshot({ openFiles: [...webFiles, ...apiFiles] });
+  const snapshot = await compiler.createSnapshot({ openFiles: [...webFiles, ...apiFiles] });
 
   try {
     const webContexts = await Promise.all(

@@ -35,7 +35,7 @@ export interface ImproveConfigInput {
 }
 
 // JSON Schemas for the structured output. Each provider constrains the model to
-// its shape differently (Anthropic forces a tool whose input_schema is this;
+// its shape differently (Anthropic uses output_config.format;
 // OpenAI-compatible uses response_format json_schema), but the schema is the same.
 const IMPROVE_SCHEMA = {
   type: 'object',
@@ -211,9 +211,9 @@ const systemForMode = (mode: ImproveConfigMode): string =>
   mode === 'safe' ? IMPROVE_SYSTEM : `${IMPROVE_SYSTEM_BOLD} ${VARIANT_FOCUS[mode]}`;
 
 // The user message for improve-config: strategy + config schema + run context.
-// Shared by the server tool-call path and the manual prompt so both carry the
-// identical content; only the output mechanism differs (forced tool vs. an
-// inline "return JSON" instruction).
+// Shared by the server path and the manual prompt so both carry the identical
+// content; only the output mechanism differs (an enforced schema vs. an inline
+// "return JSON" instruction).
 const improveConfigUserContent = (input: ImproveConfigInput): string =>
   `Strategy ${input.strategyName}@${input.strategyVersion}.\n\n` +
   // Config schema stays JSON: it is a nested, irregular JSON Schema, the one
@@ -236,9 +236,9 @@ const improveConfigUserContent = (input: ImproveConfigInput): string =>
  * Render the improve-config prompt for manual use: the operator copies it into
  * claude.ai (where a Pro/Max subscription works), gets a JSON reply, and pastes
  * it back for the route to validate. Same system text and run context as
- * {@link LlmAssist.improveConfig}; the forced tool call becomes an explicit
- * "return JSON matching this schema" instruction, since the chat UI has no
- * tool-call mechanism. Pure string building — needs no API key, so the route
+ * {@link LlmAssist.improveConfig}; the enforced schema becomes an explicit
+ * "return JSON matching this schema" instruction, since the chat UI cannot
+ * enforce one. Pure string building — needs no API key, so the route
  * serves it even when server-side assist is disabled.
  */
 export function buildImproveConfigManualPrompt(
@@ -286,8 +286,6 @@ export function createLlm(config: AiProviderConfig): LlmAssist {
     async improveConfig(input, mode) {
       const out = await client.generateStructured({
         name: 'suggest_config_changes',
-        description:
-          'Suggest config changes as path/value patches, each with a rationale and an overfit-risk flag.',
         systemText: systemForMode(mode),
         user: improveConfigUserContent(input),
         // A full answer is up to ~10 suggestions with rationales; 2048 truncated

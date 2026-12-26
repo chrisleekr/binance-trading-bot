@@ -10,9 +10,9 @@
     "packages/*",
     "packages/strategy/*"
   ],
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
-    "bun": ">=1.4"
+    "bun": ">=1.5"
   },
   "scripts": {
     "dev": "turbo run dev dev:study",
@@ -44,16 +44,16 @@
   "devDependencies": {
     "@commitlint/cli": "~21.3.0",
     "@commitlint/config-conventional": "~21.3.0",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@vitest/coverage-v8": "~5.1.2",
     "branch-name-lint": "~3.0.1",
     "husky": "~9.1.7",
-    "lint-staged": "~17.6.3",
-    "oxlint": "1.96.0",
-    "prettier": "~3.10.1",
+    "lint-staged": "~17.7.1",
+    "oxlint": "1.99.0",
+    "prettier": "~3.10.3",
     "prettier-plugin-tailwindcss": "~0.8.1",
-    "turbo": "^2.11.13",
-    "typescript": "~7.0.2",
+    "turbo": "^2.11.17",
+    "typescript": "~7.1.2",
     "vitest": "~5.1.2"
   },
   "dependencies": {

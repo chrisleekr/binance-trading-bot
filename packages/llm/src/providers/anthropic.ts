@@ -35,23 +35,25 @@ export function buildSystemBlocks(
   return [{ type: 'text', text: CLAUDE_CODE_IDENTIFIER }, callerBlock];
 }
 
-const firstToolInput = (message: Anthropic.Message): unknown => {
-  // A max_tokens cutoff yields a truncated tool input that fails schema parse
-  // with an opaque message; surface the real cause so the operator can retry.
+const structuredOutput = (message: Anthropic.Message): unknown => {
+  // A max_tokens cutoff yields truncated JSON that fails to parse with an
+  // opaque message; surface the real cause so the operator can retry.
   if (message.stop_reason === 'max_tokens') {
     throw new Error('llm: response truncated at max_tokens');
   }
-  const block = message.content.find((b) => b.type === 'tool_use');
-  if (!block || block.type !== 'tool_use') {
-    throw new Error('llm: model did not return the forced tool call');
+  // A refusal or schema failure can carry partial JSON, so only a finished turn is parsed.
+  if (message.stop_reason !== 'end_turn') {
+    throw new Error(`llm: no usable response (${message.stop_reason})`);
   }
-  return block.input;
+  const block = message.content.findLast((b) => b.type === 'text');
+  if (!block) throw new Error('llm: model returned no text');
+  return JSON.parse(block.text);
 };
 
 /**
- * Native Anthropic client. Structured output is obtained by forcing a single tool
- * call (`tool_choice`) whose `input_schema` is the requested JSON Schema, then
- * reading the `tool_use` input — the reliable path to validated JSON on Anthropic.
+ * Native Anthropic client. Current Claude models reject a forced tool call, so the
+ * requested JSON Schema goes in `output_config.format` and the reply text is parsed
+ * as JSON.
  * `@anthropic-ai/sdk` is a large dependency imported lazily on first call and
  * memoised, so an app with assist disabled never loads it.
  */
@@ -86,26 +88,21 @@ export function createAnthropicClient(opts: {
     available: true,
     async generateStructured(req: StructuredRequest): Promise<unknown> {
       const client = await getClient();
-      const tool: Anthropic.Tool = {
-        name: req.name,
-        description: req.description ?? req.name,
-        // The SDK types input_schema as its own JSON-Schema shape; the request's
-        // `object` schema is structurally that. One cast at the boundary.
-        input_schema: req.schema as Anthropic.Tool.InputSchema,
-      };
       // Stream even though no caller reads progress: a streamed request keeps the
       // socket busy end-to-end (a full answer can take ~30s), so it never trips an
       // idle timeout at an intermediary. `finalMessage()` yields the same complete
       // message a non-streamed call would; harmless for the short calls too.
       const stream = client.messages.stream({
         model: opts.model,
-        max_tokens: req.maxTokens,
+        // Thinking counts toward this limit, so double the caller's answer budget.
+        max_tokens: req.maxTokens * 2,
         system: buildSystemBlocks(authMode, req.systemText),
-        tools: [tool],
-        tool_choice: { type: 'tool', name: req.name },
+        output_config: {
+          format: { type: 'json_schema', schema: req.schema as Record<string, unknown> },
+        },
         messages: [{ role: 'user', content: req.user }],
       });
-      return firstToolInput(await stream.finalMessage());
+      return structuredOutput(await stream.finalMessage());
     },
   };
 }

@@ -15,8 +15,8 @@ CI_WALK_LIB="$repo_root/scripts/ci/lib/walk.mjs" GUARD_ROOT="$GUARD_ROOT" bun -e
 const { collectOrExit } = await import(process.env.CI_WALK_LIB);
 const fs = require("node:fs");
 const path = require("node:path");
-const ts = await import("typescript/unstable/ast");
-const { API } = await import("typescript/unstable/async");
+const ts = await import("typescript/ast");
+const { API } = await import("typescript/async");
 const root = process.env.GUARD_ROOT;
 
 const INFRA_ONLY = new Set([
@@ -92,7 +92,7 @@ if (!fs.existsSync(catalogPath)) {
   process.exit(1);
 }
 const api = new API({ cwd: root });
-const snapshot = await api.updateSnapshot({ openFiles: [...files, catalogPath] });
+const snapshot = await api.createSnapshot({ openFiles: [...files, catalogPath] });
 const sourceContextOf = async (file) => {
   const project = await snapshot.getDefaultProjectForFile(file);
   if (!project) return null;
