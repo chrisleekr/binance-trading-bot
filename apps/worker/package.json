@@ -29,7 +29,7 @@
     "@app/strategy-core": "workspace:*",
     "@app/strategy-registry": "workspace:*",
     "@app/strategy-trailing-trade": "workspace:*",
-    "bullmq": "6.9.0",
+    "bullmq": "6.9.2",
     "ioredis": "~6.2.0",
     "pg": "~8.23.1",
     "pino": "~10.4.0",
