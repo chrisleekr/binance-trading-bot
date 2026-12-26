@@ -19,6 +19,11 @@ describe.skipIf(!HAS_INFRA)('anthropic model default migration', () => {
   let stageDir: string;
   let client: Client;
 
+  /**
+   * Runs one statement on its own connection to the `postgres` database, because a database cannot be created or dropped from a connection to itself.
+   *
+   * @param sql - The create or drop statement for this suite's throwaway database.
+   */
   const withAdmin = async (sql: string): Promise<void> => {
     const admin = new Client({ connectionString: adminUrl.toString() });
     await admin.connect();

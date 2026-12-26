@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { asAccountId, asProfileId } from '@app/contracts';
 import { projections, type ScopedRedis } from '@app/db';
-import { endpointRouteIndex } from 'lib/endpoint-route.js';
+import { answeringRouteIndex, trackAnsweringRoute } from 'lib/endpoint-route.js';
 import type { Env } from 'types.js';
 
 /**
@@ -14,6 +14,7 @@ import type { Env } from 'types.js';
 export const bustDashboardCache =
   (redis: ScopedRedis): MiddlewareHandler<Env> =>
   async (c, next) => {
+    trackAnsweringRoute(c);
     await next();
     if (c.req.method === 'GET') return;
     if (!c.get('userId')) return;
@@ -23,8 +24,8 @@ export const bustDashboardCache =
     if (c.res.status < 200 || c.res.status >= 300) return;
     // The dashboard caches are keyed by account. Only account-scoped routes carry
     // `:accountId`; an operator-global write has no dashboard cache to bust.
-    // `param()` reads the route at `routeIndex`, which Hono 5 has restored to this middleware's own `'*'` route; point it at the endpoint so its path params resolve. With no endpoint (-1) no route exists at that index, so `accountId` is undefined and the next line returns.
-    c.req.routeIndex = endpointRouteIndex(c);
+    // `param()` reads the route at `routeIndex`, which Hono 5 has restored to this middleware's own `'*'` route; point it at the route that answered so its path params resolve.
+    c.req.routeIndex = answeringRouteIndex(c);
     const accountId = c.req.param('accountId');
     if (!accountId) return;
     const profileId = c.req.param('profileId');

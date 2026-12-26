@@ -88,6 +88,39 @@ describe('httpMetrics middleware', () => {
     expect(body).not.toContain('route="/profiles/:id"');
   });
 
+  it('labels an endpoint registered for all methods', async () => {
+    // The auth gateway and the MCP endpoint answer every method, so the method alone cannot mark them as endpoints.
+    const registry = createMetricsRegistry({ service: 'api-test' }).registry;
+    const app = new Hono<Env>();
+    app.use('*', httpMetrics(registry));
+    app.use('/api/*', async (_c, next) => {
+      await next();
+    });
+    app.all('/api/auth/*', (c) => c.text('ok'));
+    app.use('*', async (_c, next) => {
+      await next();
+    });
+    await app.request('/api/auth/sign-in', { method: 'POST' });
+    const body = await registry.metrics();
+    expect(body).toMatch(/http_requests_total\{[^}]*route="\/api\/auth\/\*"/);
+  });
+
+  it('labels the endpoint, not a method-scoped guard that ran before it', async () => {
+    // The demo guards are registered per method, and one of their patterns also matches a sibling static route.
+    const registry = createMetricsRegistry({ service: 'api-test' }).registry;
+    const app = new Hono<Env>();
+    app.use('*', httpMetrics(registry));
+    app.on('POST', '/advisor/:variant', async (_c, next) => {
+      await next();
+    });
+    app.post('/advisor/manual', (c) => c.text('ok'));
+    app.post('/advisor/:variant', (c) => c.text('ok'));
+    await app.request('/advisor/manual', { method: 'POST' });
+    const body = await registry.metrics();
+    expect(body).toMatch(/http_requests_total\{[^}]*route="\/advisor\/manual"/);
+    expect(body).not.toContain('route="/advisor/:variant"');
+  });
+
   it('records an unmatched 404 request without throwing', async () => {
     const { app, registry } = buildApp();
     const res = await app.request('/no-such-path');

@@ -35,9 +35,14 @@ export function buildSystemBlocks(
   return [{ type: 'text', text: CLAUDE_CODE_IDENTIFIER }, callerBlock];
 }
 
+/**
+ * Reads the JSON answer out of a finished turn. Any other stop reason is rejected first, because the text it carries can be cut off or break the schema and would otherwise surface as an opaque parse error.
+ *
+ * @param message - The completed streamed response.
+ * @returns The JSON value in the last text block; the caller validates its shape.
+ */
 const structuredOutput = (message: Anthropic.Message): unknown => {
-  // A max_tokens cutoff yields truncated JSON that fails to parse with an
-  // opaque message; surface the real cause so the operator can retry.
+  // A max_tokens cutoff yields truncated JSON that fails to parse with an opaque message; surface the real cause so the operator can retry.
   if (message.stop_reason === 'max_tokens') {
     throw new Error('llm: response truncated at max_tokens');
   }
@@ -51,11 +56,7 @@ const structuredOutput = (message: Anthropic.Message): unknown => {
 };
 
 /**
- * Native Anthropic client. Current Claude models reject a forced tool call, so the
- * requested JSON Schema goes in `output_config.format` and the reply text is parsed
- * as JSON.
- * `@anthropic-ai/sdk` is a large dependency imported lazily on first call and
- * memoised, so an app with assist disabled never loads it.
+ * Native Anthropic client. Current Claude models reject a forced tool call, so the requested JSON Schema goes in `output_config.format` and the reply text is parsed as JSON. `@anthropic-ai/sdk` is a large dependency imported lazily on first call and memoised, so an app with assist disabled never loads it.
  */
 export function createAnthropicClient(opts: {
   apiKey: string;
