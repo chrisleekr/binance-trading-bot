@@ -301,7 +301,7 @@ const runSellLadder = (
         avgEntry: lbp,
         stopPct: stopLoss,
         protectiveStop: input.config.sell.protectiveStop,
-        bandContext: ttBandContext(input.market, () => input.clock.nowMs()),
+        bandContext: ttBandContext(input.market),
       });
       if (price.lte(stopPrice)) {
         return sellEmissionOrSkip(
@@ -652,7 +652,7 @@ export const evaluateSellGate = (
       sellDisabled: false,
       openSellOrder: false,
       currentPrice: safeDecimal(input.market.currentPrice),
-      ...assessHeldDownsideExit(input.config, state, input.market, () => input.clock.nowMs()),
+      ...assessHeldDownsideExit(input.config, state, input.market),
     }),
   };
 };

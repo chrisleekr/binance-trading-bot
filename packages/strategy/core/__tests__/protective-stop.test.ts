@@ -1493,6 +1493,51 @@ describe('clampStopToExchangeFloor', () => {
       ...over,
     } as Parameters<typeof clampStopToExchangeFloor>[0]);
 
+  describe('tick', () => {
+    const COARSE = {
+      stop: new Decimal('0.015'),
+      reference: '0.0228',
+      band: { ...BAND, askMultiplierDown: '0.8' },
+    };
+
+    it('lands the trigger on the grid so its rounded-down limit still clears the margin', () => {
+      const out = clamp({ ...COARSE, tick: '0.0001' } as Parameters<typeof clamp>[0]);
+      expect(out).toEqual({ stop: new Decimal('0.0189'), clamped: true });
+      const limit = out.stop!.mul('0.98').div('0.0001').floor().mul('0.0001');
+      expect(limit.gte(new Decimal('0.0228').mul('0.8').mul('1.01'))).toBe(true);
+    });
+
+    it.each([undefined, null, '0', 'abc'])('leaves the level off the grid for tick %s', (tick) => {
+      const out = clamp({ ...COARSE, tick } as Parameters<typeof clamp>[0]);
+      expect(out.clamped).toBe(true);
+      expect(out.stop!.toFixed(6)).toBe('0.018798');
+    });
+
+    it('keeps a stop off the grid when rounding up would reach the market', () => {
+      // The margin-lifted limit 98.98 rounds up to 99 and its trigger to 100, the market itself. Rounded down instead, 99 and 98 still clear the 98 band floor.
+      const coarse = {
+        stop: new Decimal('90'),
+        reference: '100',
+        limitOffset: new Decimal('0.995'),
+        band: { ...BAND, askMultiplierDown: '0.98' },
+        tick: '1',
+      } as Parameters<typeof clamp>[0];
+      const out = clamp(coarse);
+      expect(out.clamped).toBe(true);
+      expect(out.stop!.toFixed(4)).toBe('99.4774');
+      // The last trade is the market when it is the lower of the two.
+      expect(clamp({ ...coarse, lastPrice: '99.4' }).clamped).toBe(false);
+    });
+
+    it('does not raise a stop already at the on-grid floor', () => {
+      const stop = new Decimal('0.0189');
+      expect(clamp({ ...COARSE, stop, tick: '0.0001' } as Parameters<typeof clamp>[0])).toEqual({
+        stop,
+        clamped: false,
+      });
+    });
+  });
+
   describe('lastPrice guard', () => {
     const FLOOR = '8.1921306122448979592';
 
@@ -2086,14 +2131,14 @@ describe('nativeTrailPreviewNote', () => {
 describe('exchangeBandReference', () => {
   const NOW = 1_000_000;
   const band = { avgPriceMins: 5 } as unknown as PercentPriceBySideFilter;
-  const minute = (closeTimeMs: number, high: string): Candle => ({
+  const minute = (closeTimeMs: number, high: string, volume = '1'): Candle => ({
     openTimeMs: closeTimeMs - 60_000,
     closeTimeMs,
     open: high,
     high,
     low: '0.5',
     close: '0.5',
-    volume: '1',
+    volume,
     isClosed: true,
   });
   const ref = (over: Partial<Parameters<typeof exchangeBandReference>[0]> = {}): string =>
@@ -2101,7 +2146,6 @@ describe('exchangeBandReference', () => {
       currentPrice: '0.780',
       minuteCandles: [minute(NOW - 120_000, '0.828')],
       band,
-      nowMs: () => NOW,
       ...over,
     });
 
@@ -2116,14 +2160,55 @@ describe('exchangeBandReference', () => {
   });
 
   it('counts a candle closing after the cutoff and ignores one closing exactly at it', () => {
-    expect(ref({ minuteCandles: [minute(NOW - 300_000 + 1, '0.828')] })).toBe('0.828');
-    expect(ref({ minuteCandles: [minute(NOW - 300_000, '0.828')] })).toBe('0.780');
+    // The newest traded candle opens at NOW - 60s, so the window starts 5 minutes before that.
+    const anchor = minute(NOW, '0.6');
+    const cutoff = NOW - 60_000 - 300_000;
+    expect(ref({ minuteCandles: [minute(cutoff + 1, '0.828'), anchor] })).toBe('0.828');
+    expect(ref({ minuteCandles: [minute(cutoff, '0.828'), anchor] })).toBe('0.780');
   });
 
   it('ignores a higher candle outside the window', () => {
     expect(
       ref({ minuteCandles: [minute(NOW - 600_000, '0.95'), minute(NOW - 60_000, '0.81')] }),
     ).toBe('0.81');
+  });
+
+  it('anchors the window at the newest candle that traded, not at the newest candle', () => {
+    // A thin pair: the last trade printed two minutes ago, and the standing average still holds a higher print from five minutes before that trade.
+    const quiet = (closeTimeMs: number): Candle => minute(closeTimeMs, '0.0212', '0');
+    const candles = [
+      minute(NOW - 480_000, '0.0215'),
+      minute(NOW - 360_000, '0.0213'),
+      quiet(NOW - 300_000),
+      minute(NOW - 240_000, '0.0212'),
+      quiet(NOW - 180_000),
+      minute(NOW - 120_000, '0.0212'),
+      quiet(NOW - 60_000),
+      quiet(NOW),
+    ];
+    expect(ref({ currentPrice: '0.0212', minuteCandles: candles })).toBe('0.0213');
+  });
+
+  it('stops reading candles at the edge of the window', () => {
+    const outside = minute(NOW - 600_000, '0.95');
+    const read = vi.fn(() => '0.95');
+    Object.defineProperty(outside, 'high', { get: read });
+    ref({ minuteCandles: [outside, outside, minute(NOW - 540_000, '0.95'), minute(NOW, '0.81')] });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('reads a candle with an unparseable volume as one that printed no trade', () => {
+    expect(
+      ref({
+        minuteCandles: [minute(NOW - 480_000, '0.828'), minute(NOW, '0.6', 'nope')],
+      }),
+    ).toBe('0.828');
+  });
+
+  it('counts every candle when none of them traded', () => {
+    expect(
+      ref({ minuteCandles: [minute(NOW - 6_000_000, '0.95', '0'), minute(NOW, '0.6', '0')] }),
+    ).toBe('0.95');
   });
 
   it('skips an unparseable or non-positive high', () => {

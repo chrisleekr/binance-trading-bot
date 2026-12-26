@@ -6,7 +6,12 @@ import {
 } from '@app/contracts';
 import { Decimal } from '@app/money';
 import { MAX_CANDLE_WINDOW } from '@app/strategy-core';
-import { DEEP_DIP_ATR_SPAN } from './deep-dip.js';
+import {
+  DEEP_DIP_ATR_PERIOD_DEFAULT,
+  DEEP_DIP_ATR_PERIOD_MAX,
+  DEEP_DIP_ATR_PERIOD_MIN,
+  DEEP_DIP_ATR_SPAN,
+} from './deep-dip.js';
 import { ENTRY_SIZING_SKIPS } from './sizing.js';
 
 /**
@@ -587,12 +592,21 @@ const MomentumDeepDipSchema = z
     dropAtrMultiple: decimalString('dropAtrMultiple must be greater than 0', { gt: 0 })
       .default('4.5')
       .describe(
-        'How far the live price must fall under the last closed candle, measured in ATR (the average candle range over 14 candles). 4.5 means a buy once price is 4.5 ATRs under that close. Larger waits for deeper dips and buys less often.',
+        'How far the live price must fall under the last closed candle, measured in ATR (the average candle range over `atrPeriod` candles, 14 by default). 4.5 means a buy once price is 4.5 ATRs under that close. Larger waits for deeper dips and buys less often.',
       ),
     targetAtrMultiple: decimalString('targetAtrMultiple must be greater than 0', { gt: 0 })
       .default('4')
       .describe(
         'How far above the entry price to sell, measured in the ATR of the candle that triggered the buy. 4 means sell once price is 4 ATRs over the entry. Smaller takes smaller wins sooner.',
+      ),
+    atrPeriod: z
+      .number()
+      .int()
+      .min(DEEP_DIP_ATR_PERIOD_MIN)
+      .max(DEEP_DIP_ATR_PERIOD_MAX)
+      .default(DEEP_DIP_ATR_PERIOD_DEFAULT)
+      .describe(
+        'How many candles the ATR (the average candle range) behind the dip level and the sell target is averaged over. 14 is the standard. A larger number reacts more slowly to a sudden burst of volatility, so right after a crash the dip level sits nearer the price. It does not change the trailing stop, which has its own period under `atrTrailingStop.period`.',
       ),
     maxHoldBars: z
       .number()
@@ -603,6 +617,22 @@ const MomentumDeepDipSchema = z
       .default(48)
       .describe(
         'How many candles to hold before selling regardless of price. 48 candles on a 1h interval is two days.',
+      ),
+    minFallingSiblings: z
+      .number()
+      .int()
+      .min(0)
+      .max(50)
+      .default(0)
+      .describe(
+        'Buy a dip only while at least this many OTHER coins of this profile are also falling in the same candle, so the bot buys market-wide drops and skips a coin that is crashing on its own (often bad news about that coin, which keeps falling). 0 turns the check off. 2 is the researched setting. It can never pass on a profile with fewer other coins than this number, or in a backtest of a single coin.',
+      ),
+    siblingDropAtrMultiple: decimalString('siblingDropAtrMultiple must be greater than 0', {
+      gt: 0,
+    })
+      .default('1')
+      .describe(
+        'How far another coin must have fallen under its own last closed candle, in its own ATRs, to count as falling for `minFallingSiblings`. 1 is the researched setting. Read only while `minFallingSiblings` is above 0.',
       ),
   })
   .describe(
@@ -914,6 +944,7 @@ export const MomentumStateSchema = z.object({
         'extension-insufficient-history',
         'relative-strength',
         'relative-strength-insufficient-history',
+        'deep-dip-alone',
         // Spread from sizing's own vocabulary rather than copied, so a skip added there is
         // persistable the moment it exists: a hand copy can only be checked for drift after
         // the fact, and the gap it leaves is a blocker the worker cannot write down. Widening

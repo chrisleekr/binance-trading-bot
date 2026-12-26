@@ -99,7 +99,7 @@ const computeProtectiveStopLevel = (
     avgEntry,
     stopPct,
     protectiveStop,
-    bandContext: ttBandContext(input.market, () => input.clock.nowMs()),
+    bandContext: ttBandContext(input.market),
   });
   const stop = roundToTick(rawStop, tick);
   const limit = roundToTick(stop.mul(offset), tick);

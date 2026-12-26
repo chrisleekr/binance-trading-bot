@@ -934,8 +934,8 @@ describe('momentum.tick — entry', () => {
         profileKv: stronger,
       }),
     );
-    expect(out.decisions[0]).toEqual({ type: 'noop' });
-    expect(out.decisions[1]).toMatchObject({
+    expect(out.decisions[1]).toEqual({ type: 'noop' });
+    expect(out.decisions[0]).toMatchObject({
       type: 'set-kv',
       key: rsKey('BTCUSDT'),
       value: { candleCloseMs: 4 * 3_600_000, lookbackBars: 3 },
@@ -971,8 +971,8 @@ describe('momentum.tick — entry', () => {
         profileKv: stronger,
       }),
     );
-    expect(out.decisions[0]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
-    expect(out.decisions[1]).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
+    expect(out.decisions[0]).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
+    expect(out.decisions[1]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
   });
 
   // A per-symbol gate that refuses first must report itself, not the cross-symbol rank.
@@ -998,7 +998,7 @@ describe('momentum.tick — entry', () => {
         config: rsCfg(),
       }),
     );
-    expect(out.decisions.at(-1)).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
+    expect(out.decisions[0]).toMatchObject({ type: 'set-kv', key: rsKey('BTCUSDT') });
   });
 
   it('leaves the decisions untouched while the gate is off', () => {
@@ -4732,7 +4732,7 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
     if (place?.type !== 'replace-order') throw new Error('expected a replace-order');
     const params = place.params as { stopPrice: string; price: string };
     // The trigger moved off the operator's 7.462 to the exchange floor.
-    expect(params.stopPrice).toBe('8.192');
+    expect(params.stopPrice).toBe('8.193');
     // The one criterion that decides whether Binance accepts it: the LIMIT leg,
     // the lower of the two, must clear `reference * askMultiplierDown`.
     expect(new Decimal(params.price).gte(new Decimal('8.8320').mul('0.9'))).toBe(true);
@@ -4767,7 +4767,7 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
           ...BAND_FILTERS,
           percentPriceBySide: { ...BAND_FILTERS.percentPriceBySide!, askMultiplierDown: '0.8' },
         },
-        oneMinute: [minute(-120_000, '0.828'), minute(-400_000, '0.900')],
+        oneMinute: [minute(-600_000, '0.900'), minute(-120_000, '0.828')],
       }),
     );
     expect(out.nextState.protectiveStopBlocker).toBeNull();
@@ -4775,8 +4775,43 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
     if (place?.type !== 'place-order') throw new Error('expected a place-order');
     const params = place.params as { stopPrice: string; price: string };
     expect(new Decimal(params.price).gte(new Decimal('0.828').mul('0.8'))).toBe(true);
-    // The 0.900 high closed outside the 5-minute window and must not lift the floor further.
+    // The 0.900 high closed more than 5 minutes before the last traded candle opened, so the standing average no longer holds it and it must not lift the floor further.
     expect(new Decimal(params.price).lt(new Decimal('0.900').mul('0.8'))).toBe(true);
+  });
+
+  // One price step is 0.44% of 0.0228 here. Rounding the clamped trigger down and then its limit down again left the limit at 0.0183, only 0.33% above the 0.01824 band floor, so the exchange refused it once its average moved to 0.0229. Rounding both legs up keeps the limit at or above reference x 0.8 x 1.01.
+  it('onBandBlock clamp keeps its whole margin on a coarse price grid', () => {
+    const out = momentum.tick(
+      bandInput('0.0228', {
+        config: cfg({
+          trailingStopPct: '0.3',
+          protectiveStop: { enabled: true, limitOffsetPercentage: '0.98', onBandBlock: 'clamp' },
+        }),
+        closes: mkCandles(['0.0228', '0.0228', '0.0228', '0.0228']),
+        state: heldPosition({
+          entryPrice: '0.0190',
+          highSinceEntry: '0.0228',
+          heldQuantity: '600',
+        }),
+        openOrders: [],
+        balances: {
+          USDT: QUOTE_BALANCE,
+          BTC: { asset: 'BTC', free: new Decimal('600'), locked: new Decimal('0') },
+        },
+        filters: {
+          ...BAND_FILTERS,
+          tickSize: '0.0001',
+          minPrice: '0.0001',
+          percentPriceBySide: { ...BAND_FILTERS.percentPriceBySide!, askMultiplierDown: '0.8' },
+        },
+      }),
+    );
+    const place = out.decisions[0];
+    if (place?.type !== 'place-order') throw new Error('expected a place-order');
+    const params = place.params as { stopPrice: string; price: string };
+    expect(params.stopPrice).toBe('0.0189');
+    expect(params.price).toBe('0.0185');
+    expect(new Decimal(params.price).gte(new Decimal('0.0228').mul('0.8').mul('1.01'))).toBe(true);
   });
 
   // The 0.960 high lifts the floor to 0.7915, above the 0.780 last trade. A trigger at or above the market fires on contact, so the clamp must stand aside rather than market-sell a position seconds after a dip entry.
@@ -4904,7 +4939,7 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
     const place = out.decisions[0];
     if (place?.type !== 'replace-order') throw new Error('expected a replace-order');
     // `trailingStopPct: 0.15` straight through as 1500 bips: the distance the
-    // operator configured, where `clamp` would have moved the trigger to 8.192
+    // operator configured, where `clamp` would have moved the trigger to 8.193
     // and left barely 7% of room.
     expect(place.params).toEqual({
       type: 'STOP_LOSS',
@@ -5012,10 +5047,10 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
     // is already resting at exactly this level, so nothing is sent. Counting the
     // held tick would give this name per-tick semantics here and per-order
     // semantics in the sibling strategy, which is what makes a cross-strategy sum
-    // meaningless. 8.192 * 0.98 = 8.028 is the limit the clamped arm derives.
+    // meaningless. 8.193 * 0.98 = 8.029 is the limit the clamped arm derives.
     const out = momentum.tick(
       bandInput('8.8320', {
-        openOrders: [psOrder({ stopPrice: '8.192', price: '8.028', origQty: '3.13' })],
+        openOrders: [psOrder({ stopPrice: '8.193', price: '8.029', origQty: '3.13' })],
         config: cfg({
           trailingStopPct: '0.15',
           protectiveStop: {
@@ -5743,6 +5778,16 @@ describe('momentum.tick — deepDip trigger', () => {
       intent: { side: 'BUY', reason: 'entry' },
     });
     expect(out.logs[0]?.message).toBe('momentum: entry on a deep dip under the last close');
+    // The entry row is the durable record of the dip: the level and ATR it was judged on, and the sibling count (0 required with the gate off).
+    expect(out.logs[0]?.context).toEqual({
+      symbol: 'BTCUSDT',
+      price: '91',
+      quantity: expect.any(String),
+      dipLevel: '91',
+      atr: '2',
+      fallingSiblings: 0,
+      requiredSiblings: 0,
+    });
     expect(out.nextState.entryLayer).toBe('deep-dip');
     expect(out.nextState.lastEntryCandleMs).toBe(STAMP);
     expect(tickFlat('80').decisions[0]).toMatchObject({ type: 'place-order' });
@@ -5890,12 +5935,122 @@ describe('momentum.tick — deepDip trigger', () => {
     expect(exitReason(tickHeld(2, '96', switched))).toBe('time-stop');
   });
 
+  // ddCandles(20): close 100 and ATR 2, so the dip level is 91 and a sibling counts as falling at 98 or under. Marks are stamped with the last closed candle, STAMP.
+  const gateCfg = ddCfg({ deepDip: { minFallingSiblings: 2 } });
+  const fallKey = (s: string): string => `momentum:deep-dip-falling:${s}`;
+  const fallen = (...symbols: string[]) =>
+    Object.fromEntries(
+      symbols.map((s) => [
+        fallKey(s),
+        { candleOpenMs: STAMP - HOUR + 1, candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 },
+      ]),
+    );
+  const ownMark = {
+    type: 'set-kv',
+    key: fallKey('BTCUSDT'),
+    value: { candleOpenMs: STAMP - HOUR + 1, candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 },
+  };
+  const tickGated = (currentPrice: string, profileKv?: Record<string, unknown>, config = gateCfg) =>
+    momentum.tick(
+      mkInput({
+        closes: ddCandles(20),
+        currentPrice,
+        state: flat(),
+        config,
+        ...(profileKv === undefined ? {} : { profileKv }),
+      }),
+    );
+
+  it('refuses a dip no other coin shares, names the gate, and still marks itself as falling', () => {
+    for (const kv of [undefined, {}, fallen('ETHUSDT'), fallen('BTCUSDT', 'ETHUSDT')]) {
+      const out = tickGated('91', kv);
+      expect(out.decisions.at(-1), JSON.stringify(kv)).toEqual({ type: 'noop' });
+      expect(out.nextState.entryBlocker).toEqual({ reason: 'deep-dip-alone' });
+      // The worker persists this state through the schema, so the reason must be in its vocabulary.
+      expect(MomentumStateSchema.safeParse(out.nextState).success).toBe(true);
+      expect(out.metrics).toContainEqual(
+        expect.objectContaining({
+          name: 'momentum.skip',
+          tags: { side: 'entry', reason: 'deep-dip-alone' },
+        }),
+      );
+    }
+    const out = tickGated('91', fallen('ETHUSDT'));
+    expect(out.decisions).toEqual([ownMark, { type: 'noop' }]);
+    expect(out.logs[0]?.context).toMatchObject({
+      gate: 'deep-dip-alone',
+      fallingSiblings: 1,
+      requiredSiblings: 2,
+      waitingFor: 'other-coins-to-fall-too',
+    });
+  });
+
+  it('buys the dip once enough other coins are falling in the same candle', () => {
+    const out = tickGated('91', fallen('ETHUSDT', 'SOLUSDT'));
+    // The mark comes first, so a refused order cannot take it down.
+    expect(out.decisions[0]).toEqual(ownMark);
+    expect(out.decisions[1]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
+    // Three falling against two required, so the two counts cannot be swapped unnoticed.
+    expect(tickGated('91', fallen('ETHUSDT', 'SOLUSDT', 'XRPUSDT')).logs[0]?.context).toMatchObject(
+      { fallingSiblings: 3, requiredSiblings: 2 },
+    );
+    expect(out.nextState.entryLayer).toBe('deep-dip');
+    // Marks from the previous candle have lapsed with its level.
+    const stale = Object.fromEntries(
+      ['ETHUSDT', 'SOLUSDT'].map((s) => [
+        fallKey(s),
+        {
+          candleOpenMs: STAMP - 2 * HOUR + 1,
+          candleCloseMs: STAMP - HOUR,
+          multiple: '1',
+          atrPeriod: 14,
+        },
+      ]),
+    );
+    expect(tickGated('91', stale).decisions.at(-1)).toEqual({ type: 'noop' });
+  });
+
+  it('marks a falling coin above its own dip level and a held one, once per candle', () => {
+    // 98 is 1 ATR under the close: falling, but 7 above the 91 dip level.
+    const flatOut = tickGated('98');
+    expect(flatOut.decisions).toEqual([ownMark, { type: 'noop' }]);
+    expect(flatOut.logs[0]?.context).toMatchObject({ waitingFor: 'price-to-fall-to-dip-level' });
+    expect(tickGated('98.01').decisions).toEqual([{ type: 'noop' }]);
+    expect(tickGated('98', fallen('BTCUSDT')).decisions).toEqual([{ type: 'noop' }]);
+    const held = momentum.tick(
+      mkInput({ closes: ddCandles(20), currentPrice: '97', state: heldDip(), config: gateCfg }),
+    );
+    expect(held.decisions).toContainEqual(ownMark);
+  });
+
+  it('leaves the store alone with the gate off or under another trigger', () => {
+    expect(tickFlat('91').decisions.some((d) => d.type === 'set-kv')).toBe(false);
+    const other = cfg({ deepDip: { minFallingSiblings: 2 } });
+    expect(tickGated('91', undefined, other).decisions.some((d) => d.type === 'set-kv')).toBe(
+      false,
+    );
+    // The gate belongs to the deep dip only: the same leaves under the cross trigger refuse nothing.
+    const cross = momentum.tick(
+      mkInput({ closes: mkCandles(CROSS_UP), currentPrice: '14', state: flat(), config: other }),
+    );
+    expect(cross.decisions[0]).toMatchObject({ type: 'place-order', intent: { side: 'BUY' } });
+    expect(momentum.needsProfileKvFor?.(gateCfg)).toBe(true);
+    expect(momentum.needsProfileKvFor?.(ddCfg())).toBe(false);
+    expect(momentum.needsProfileKvFor?.(other)).toBe(false);
+  });
+
   it('accepts entryTrigger deepDip with defaults and rejects out-of-range leaves', () => {
     expect(MomentumConfigSchema.parse(cfg({ deepDip: {} })).deepDip).toEqual({
       dropAtrMultiple: '4.5',
       targetAtrMultiple: '4',
+      atrPeriod: 14,
       maxHoldBars: 48,
+      minFallingSiblings: 0,
+      siblingDropAtrMultiple: '1',
     });
+    expect(MomentumConfigSchema.parse(cfg({ deepDip: { atrPeriod: 21 } })).deepDip?.atrPeriod).toBe(
+      21,
+    );
     expect(MomentumConfigSchema.safeParse(ddCfg()).success).toBe(true);
     for (const bad of [
       { dropAtrMultiple: '0' },
@@ -5903,6 +6058,13 @@ describe('momentum.tick — deepDip trigger', () => {
       { maxHoldBars: 0 },
       { maxHoldBars: 1.5 },
       { maxHoldBars: 899 },
+      { atrPeriod: 6 },
+      { atrPeriod: 29 },
+      { atrPeriod: 21.5 },
+      { minFallingSiblings: -1 },
+      { minFallingSiblings: 1.5 },
+      { minFallingSiblings: 51 },
+      { siblingDropAtrMultiple: '0' },
     ])
       expect(MomentumConfigSchema.safeParse({ ...cfg(), deepDip: bad }).success).toBe(false);
     expect(

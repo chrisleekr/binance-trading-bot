@@ -28,7 +28,14 @@ import { extensionMaxPercent, extensionPeriod } from './extension.js';
 import { trendMaType, trendPeriod } from './trend-filter.js';
 import { breakoutLevel, breakoutLookback } from './breakout.js';
 import { exhaustionReading, type ExhaustionReading } from './exhaustion.js';
-import { deepDipReading, deepDipSettings, deepDipTarget, type DeepDipReading } from './deep-dip.js';
+import {
+  deepDipBreadthGate,
+  deepDipFallingPublish,
+  deepDipReading,
+  deepDipSettings,
+  deepDipTarget,
+  type DeepDipReading,
+} from './deep-dip.js';
 import { obvLeadReading, type ObvLeadReading } from './obv-lead.js';
 import { trendQualityReading, type TrendQualityReading } from './trend-quality.js';
 import {
@@ -244,24 +251,37 @@ const extensionGate = (
 };
 
 /**
- * Momentum strategy: enter long on a fast/slow EMA cross-up, or on any closed candle while the fast EMA is above the slow under `entryTrigger: 'trend'` (either way the fast EMA must clear the slow EMA by `entryMarginPct` to filter chop; one entry per candle), exit on a trailing stop retrace from the high since entry or an EMA cross-down. While holding, a resting exchange-side protective stop mirrors the trailing level so the position survives a worker outage or a gap. One long per (profile, symbol); no grid. Pure — EMAs are computed in-strategy from the candle window. With the relative-strength gate on, every tick also keeps this symbol's score current in the profile KV store, once per closed candle.
+ * Momentum strategy: enter long on a fast/slow EMA cross-up, or on any closed candle while the fast EMA is above the slow under `entryTrigger: 'trend'` (either way the fast EMA must clear the slow EMA by `entryMarginPct` to filter chop; one entry per candle), exit on a trailing stop retrace from the high since entry or an EMA cross-down. While holding, a resting exchange-side protective stop mirrors the trailing level so the position survives a worker outage or a gap. One long per (profile, symbol); no grid. Pure — EMAs are computed in-strategy from the candle window. With the relative-strength gate on, every tick also keeps this symbol's score current in the profile KV store, once per closed candle; with the deep-dip breadth gate on, a tick that sees this symbol falling marks it there, at most once per candle.
  *
  * @param input - One tick's world for a single (profile, symbol): config, the state body as stored, the candle window and live price, wallet and account balances, and any pending operator override. Never mutated.
  * @returns The next state body plus the decisions the worker should execute. A hold returns a `noop` decision rather than an empty list, so a tick that chose to do nothing is distinguishable from one that never ran.
  */
 export const computeTick = (input: MomentumInput): MomentumOutput => {
   const out = decide(input);
-  // Publishing is independent of what the tick decided: a held or refused symbol still has a score its siblings rank against.
+  // Publishing is independent of what the tick decided: a held or refused symbol still has a score its siblings rank against, and still counts as falling.
   const closed = (input.market.candlesByInterval[input.config.candleInterval] ?? []).filter(
     (c) => c.isClosed,
   );
-  const publish = relativeStrengthPublish(
-    closed,
-    input.config.relativeStrength,
-    input.market.symbol,
-    input.profileKv,
-  );
-  return publish === null ? out : { ...out, decisions: [...out.decisions, publish] };
+  const publishes = [
+    relativeStrengthPublish(
+      closed,
+      input.config.relativeStrength,
+      input.market.symbol,
+      input.profileKv,
+    ),
+    // Only a deep-dip profile reads the marks, so a profile that kept a `deepDip` block after switching triggers writes nothing.
+    input.config.entryTrigger === 'deepDip'
+      ? deepDipFallingPublish(
+          closed,
+          input.config.deepDip,
+          input.market.symbol,
+          input.market.currentPrice,
+          input.profileKv,
+        )
+      : null,
+  ].filter((d) => d !== null);
+  // Ahead of the orders, because the executor skips everything after a failed order. A falling mark lost that way is gone if the price recovers before the next tick.
+  return publishes.length === 0 ? out : { ...out, decisions: [...publishes, ...out.decisions] };
 };
 
 /** The fast and slow EMA on the last closed candle, and whether they crossed on it. */
@@ -296,7 +316,7 @@ const emaCrossReading = (candles: readonly Candle[], config: MomentumConfig): Em
 };
 
 /**
- * Everything {@link computeTick} decides except the relative-strength KV publish.
+ * Everything {@link computeTick} decides except the KV publishes.
  *
  * @param input - The tick's input, as {@link computeTick} received it.
  * @returns The next state body and the tick's decisions.
@@ -426,6 +446,8 @@ const decide = (input: MomentumInput): MomentumOutput => {
     // When the primary rule may also buy on this candle it wins, so the position keeps the primary trail.
     const layer =
       belowSignal && !(entrySignal && gate === 'pass') ? ('below-trend' as const) : null;
+    // The numbers a deep dip was judged on, for the entry log. That row outlives the tick trace, so without them nobody can later check the level bought or whether the breadth gate counted the siblings it should have.
+    let dipEntry: Record<string, unknown> | null = null;
     if (entrySignal || belowSignal) {
       // One entry per candle. The signal (cross-up, or fast above slow under `trend`) reads the last CLOSED candles, so it stays true for the rest of the candle it fired on: a position stopped out inside that window would otherwise re-enter at the price the stop just rejected, unbounded. Checked before the trend gate so a repeat attempt does not report itself as a trend-filter veto.
       // The newest closed candle closed before the last exit, so the position that just closed already held through its signal; the first candle to close after the exit may enter.
@@ -503,6 +525,32 @@ const decide = (input: MomentumInput): MomentumOutput => {
           { reason: strength.gate },
         );
       }
+      // Reads other symbols too, so it sits with the relative-strength gate, after every per-symbol refusal.
+      if (config.entryTrigger === 'deepDip') {
+        const breadth = deepDipBreadthGate(candles, config.deepDip, market.symbol, input.profileKv);
+        dipEntry = {
+          dipLevel: deepDip?.level.toFixed(),
+          atr: deepDip?.atr.toFixed(),
+          fallingSiblings: breadth.falling,
+          requiredSiblings: breadth.required,
+        };
+        if (!breadth.pass) {
+          return hold(
+            state,
+            [
+              log('debug', 'momentum: entry suppressed, the dip is not market-wide', {
+                symbol: market.symbol,
+                gate: 'deep-dip-alone',
+                fallingSiblings: breadth.falling,
+                requiredSiblings: breadth.required,
+                waitingFor: 'other-coins-to-fall-too',
+              }),
+            ],
+            [skipMetric('entry', 'deep-dip-alone')],
+            { reason: 'deep-dip-alone' },
+          );
+        }
+      }
     }
     return evaluateEntry(
       { ...scoped, config: configForEntryLayer(config, layer) },
@@ -520,6 +568,7 @@ const decide = (input: MomentumInput): MomentumOutput => {
         weekendGap,
         trendQuality,
         deepDip,
+        dipEntry,
         close: new Decimal(lastCandle.close),
         gate,
       },
@@ -554,6 +603,8 @@ const evaluateEntry = (
     weekendGap: WeekendGapReading | null;
     trendQuality: TrendQualityReading | null;
     deepDip: DeepDipReading | null;
+    /** Extra entry-log fields for a deep dip (level, ATR, sibling counts); null for every other trigger. */
+    dipEntry: Record<string, unknown> | null;
     close: Decimal;
     gate: TrendGate;
   },
@@ -845,6 +896,7 @@ const evaluateEntry = (
           symbol: market.symbol,
           price: market.currentPrice,
           quantity: sized.quantity,
+          ...signal.dipEntry,
         },
       ),
     ],
@@ -911,14 +963,14 @@ const evaluateExit = (
     profitHigh,
     candles,
     {
-      // The exchange bands against its recent average, which sits above the last trade in a fast fall.
+      // The exchange bands against its standing average, which sits above the last trade after a fall.
       reference: exchangeBandReference({
         currentPrice: market.currentPrice,
         minuteCandles: market.candlesByInterval['1m'] ?? [],
         band: market.symbolInfo.filters.percentPriceBySide,
-        nowMs: () => input.clock.nowMs(),
       }),
       lastPrice: market.currentPrice,
+      tick: market.symbolInfo.filters.tickSize,
       band: market.symbolInfo.filters.percentPriceBySide,
     },
     previousStop,

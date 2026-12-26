@@ -1,5 +1,5 @@
 import { isRestingSell } from '@app/contracts';
-import { Decimal, roundToStep, toFixedStep } from '@app/money';
+import { ceilToStep, Decimal, roundToStep, toFixedStep } from '@app/money';
 import type {
   Candle,
   ConfigDiagnostic,
@@ -444,12 +444,7 @@ export const percentPriceBySideRefusal = (params: {
   };
 };
 
-// Residual slack on top of {@link exchangeBandReference}, which already covers the
-// exchange's average price whenever the 1m candles span its window. What is left
-// to absorb is what those candles cannot see: a tick-sampling gap, a missing
-// candle, and a price grid that floors the trigger by a tick. 1% is far above
-// each. Accepted cost: for up to `avgPriceMins` minutes after a fast fall the
-// clamped stop sits nearer the market than the exchange strictly requires.
+// Residual slack on top of {@link exchangeBandReference}, which already covers the exchange's average price whenever the 1m candles span its window. What is left to absorb is what those candles cannot see: a tick-sampling gap, a missing candle, and a price grid that floors the trigger by a tick. 1% is far above each. Accepted cost: after a fast fall, until the earlier high leaves the window, the clamped stop sits nearer the market than the exchange strictly requires.
 const EXCHANGE_FLOOR_MARGIN = new Decimal('1.01');
 
 // The maximum stop distance at which the clamp still has somewhere to raise to.
@@ -467,45 +462,51 @@ const CLAMP_SPENT_AT_OR_BELOW = new Decimal(1).minus(new Decimal(1).div(EXCHANGE
  * which reads as "do not clamp", never as "clamp to zero".
  *
  * `lastPrice` is the last trade, set when `reference` was raised above it (see {@link exchangeBandReference}) so the clamp can refuse a floor that would sit at or above the market. Absent or null means `reference` is itself the last trade.
+ *
+ * `tick` is the symbol's price step, so the clamp can land both order legs on the grid from above. Absent or null leaves the clamped level off the grid, where the arm's rounding down gives part of the safety margin back.
  */
 export interface StopBandContext {
   readonly reference: string | null;
   readonly lastPrice?: string | null;
+  readonly tick?: string | null | undefined;
   readonly band: PercentPriceBySideFilter | null | undefined;
 }
 
 /**
- * The reference price to hand {@link clampStopToExchangeFloor}: the larger of the last trade and the highest price traded inside the band's `avgPriceMins` window.
+ * The reference price to hand {@link clampStopToExchangeFloor}: the larger of the last trade and the highest price traded inside the window Binance's band average still covers.
  *
- * Without its own reference price for the symbol, Binance bands against the AVERAGE price of the last `avgPriceMins` minutes, and an average cannot exceed the highest price traded in that window. The window high does not bound that separate reference price. During a fast fall the average sits well above the last trade, so a floor measured from the last trade lands under the real one and the exchange refuses the stop. A dip-buying entry happens exactly there.
+ * Without its own reference price for the symbol, Binance bands against the AVERAGE price of the last `avgPriceMins` minutes, and an average cannot exceed the highest price traded in its window. During a fast fall the average sits well above the last trade, so a floor measured from the last trade lands under the real one and the exchange refuses the stop. A dip-buying entry happens exactly there.
  *
- * `currentPrice` unchanged on every ambiguity: no band, a band that is not an object, an unusable `avgPriceMins`, an unparseable `currentPrice`, or no candle inside the window. A candle whose `high` is not a positive finite number is skipped.
+ * Binance recomputes that average only when a trade prints, so through a quiet stretch it keeps the value of the window that ended at the last trade. The window is therefore anchored at the newest candle that traded, not at the clock: on a thin pair a clock window slides past the older, higher trades the standing average still holds, and the stop is refused until the next trade. The anchor is that candle's open because the trade time inside it is unknown, which widens the window by under a minute, toward the safe side.
+ *
+ * `currentPrice` unchanged on every ambiguity: no band, a band that is not an object, an unusable `avgPriceMins`, an unparseable `currentPrice`, or no candle inside the window. A candle whose `high` is not a positive finite number is skipped. When no supplied candle traded the anchor is unknown, so every candle counts.
  *
  * @param params.currentPrice - The last trade price, the floor the result never drops below.
- * @param params.minuteCandles - 1m candles, forming one included; only `high` and `closeTimeMs` are read.
+ * @param params.minuteCandles - 1m candles, oldest first, forming one included; `high`, `openTimeMs`, `closeTimeMs` and `volume` are read, and a candle with no positive `volume` printed no trade.
  * @param params.band - The symbol's published band, read for `avgPriceMins` only.
- * @param params.nowMs - Reads the tick clock, only when there are candles to window; a candle counts when it closes after `now - avgPriceMins` minutes.
  * @returns A decimal string, never below `currentPrice`.
  */
 export const exchangeBandReference = (params: {
   readonly currentPrice: string;
   readonly minuteCandles: readonly Candle[];
   readonly band: PercentPriceBySideFilter | null | undefined;
-  readonly nowMs: () => number;
 }): string => {
-  const { currentPrice, minuteCandles, band, nowMs } = params;
+  const { currentPrice, minuteCandles, band } = params;
   if (typeof band !== 'object' || band === null) return currentPrice;
   const current = positiveDecimal(currentPrice);
   const mins = band.avgPriceMins;
   if (current === null || typeof mins !== 'number' || !Number.isFinite(mins) || mins <= 0) {
     return currentPrice;
   }
-  // Read lazily: a recorded replay frame carries a clock with no callable `nowMs`, and with no candles there is nothing to window.
-  if (minuteCandles.length === 0) return currentPrice;
-  const cutoff = nowMs() - mins * 60_000;
+  let cutoff: number | null = null;
   let highest = current;
-  for (const candle of minuteCandles) {
-    if (candle.closeTimeMs <= cutoff) continue;
+  // Every held tick runs this over up to 999 candles, so walk back from the newest and stop at the window's edge instead of parsing them all.
+  for (let i = minuteCandles.length - 1; i >= 0; i -= 1) {
+    const candle = minuteCandles[i]!;
+    if (cutoff === null && positiveDecimal(candle.volume) !== null) {
+      cutoff = candle.openTimeMs - mins * 60_000;
+    }
+    if (cutoff !== null && candle.closeTimeMs <= cutoff) break;
     const high = positiveDecimal(candle.high);
     if (high !== null && high.gt(highest)) highest = high;
   }
@@ -535,9 +536,14 @@ export const exchangeBandReference = (params: {
  * market than the operator asked for, which is the tradeoff of having a resting
  * order at all versus having none.
  *
+ * With a `tick`, the clamped trigger is the lowest ON-GRID price whose rounded-down limit leg still clears the margin-lifted floor. Every arm rounds the trigger down to the grid and then the limit down again, and on a coarse grid (one step near 0.5% of price) those two steps hand back most of the 1% margin, so the exchange refuses the order the moment its average moves a fraction above the reference. When that on-grid price would reach the market, the level is left off the grid and the arm rounds it down, giving up some or all of the margin. The exchange may then refuse it, which leaves the position no worse off than standing aside.
+ *
  * The returned stop tracks the caller's nullability: a resolver that already
  * holds a level gets a non-null one back, so it needs no unreachable fallback
  * branch to satisfy the type.
+ *
+ * @param params - `stop` is the trigger the config asks for and `limitOffset` the fraction of it the limit leg is priced at. `reference`, `band`, `lastPrice` and `tick` are the {@link StopBandContext} fields.
+ * @returns The trigger to use, and whether it was raised. `clamped` false always comes with the `stop` that was passed in.
  */
 export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
   readonly stop: TStop;
@@ -545,8 +551,9 @@ export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
   readonly band: PercentPriceBySideFilter | null | undefined;
   readonly limitOffset: Decimal;
   readonly lastPrice?: string | null | undefined;
+  readonly tick?: string | null | undefined;
 }): { readonly stop: TStop | Decimal; readonly clamped: boolean } => {
-  const { stop, reference, band, limitOffset, lastPrice } = params;
+  const { stop, reference, band, limitOffset, lastPrice, tick } = params;
   const identity = { stop, clamped: false };
   if (stop === null) return identity;
   // Cast, not parsed, exactly as in `percentPriceBySideRefusal`: the cached
@@ -558,10 +565,17 @@ export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
   const down = positiveDecimal(band.askMultiplierDown);
   if (ref === null || down === null) return identity;
 
-  const floor = ref.mul(down).div(limitOffset).mul(EXCHANGE_FLOOR_MARGIN);
-  if (!floor.lt(ref) || stop.gte(floor)) return identity;
+  const limitFloor = ref.mul(down).mul(EXCHANGE_FLOOR_MARGIN);
+  const step = positiveDecimal(tick);
   const last = positiveDecimal(lastPrice);
-  if (last !== null && !floor.lt(last)) return identity;
+  const market = last === null ? ref : Decimal.min(ref, last);
+  const offGrid = limitFloor.div(limitOffset);
+  // Rounding UP twice keeps the whole margin: the limit floor lands on the grid, then the trigger does, so the arm's round-down of `trigger x offset` cannot fall back under it.
+  const onGrid =
+    step === null ? offGrid : ceilToStep(ceilToStep(limitFloor, step).div(limitOffset), step);
+  // On a coarse grid that rounding can reach the market. Fall back to the level the arm rounds down: that can use up the margin and be refused, but where it clears the band the position gets a stop instead of none.
+  const floor = onGrid.lt(market) ? onGrid : offGrid;
+  if (!floor.lt(market) || stop.gte(floor)) return identity;
   return { stop: floor, clamped: true };
 };
 

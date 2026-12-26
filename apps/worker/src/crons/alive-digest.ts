@@ -6,6 +6,8 @@
 // a record of what the account holds. It is gated on the profile's
 // `notify_events` subscription for the `alive` category (default on), so an
 // operator who only wants capital-safety alerts can mute the digest.
+//
+// It also names any bound symbol Binance is not trading, or whose status could not be read. A halted or delisted pair sends no price updates, so nothing else in the worker ever runs for it and the profile would otherwise sit on it in silence.
 
 import { Decimal } from '@app/money';
 import type { Logger } from 'pino';
@@ -40,6 +42,8 @@ export interface AliveDigestDeps {
     accountId: AccountId,
     profileId: ProfileId,
   ) => Promise<string | null>;
+  /** The cached exchange-info JSON for each of the profile's symbols, in `profile.symbols` order and read from the keyspace of the account's Binance mode; `null` where the refresh holds no row, which is how a delisted pair reads. Never called for a profile with no symbols, so the wiring may issue one MGET, which Redis refuses with no keys. */
+  readonly readSymbolInfos: (profile: ActiveProfile) => Promise<readonly (string | null)[]>;
   readonly notifyRegistry: NotifyProviderRegistry;
   /** Public "Live demo" mode: suppresses the alive-digest dispatch. */
   readonly liveDemo?: boolean;
@@ -47,6 +51,39 @@ export interface AliveDigestDeps {
 
 /** How many held assets the digest lists before collapsing the rest into "+N more". */
 const HOLDINGS_CAP = 6;
+
+/** The bound symbols that are not known to be trading. */
+interface TradingStatus {
+  /** One `SYMBOL (Binance status X)` label per symbol Binance reports as anything but `TRADING`. */
+  readonly halted: readonly string[];
+  /** Symbols whose status could not be read. */
+  readonly unknown: readonly string[];
+}
+
+/**
+ * Sort out the symbols not known to be trading, from the exchange-info cache the refresh cron rewrites every five minutes. A missing row usually means a delisting, but a cold cache or a failed refresh leaves the same gap, so it counts as unknown.
+ *
+ * @param symbols - The profile's bound symbols.
+ * @param rawInfos - Cached exchange-info JSON per symbol, parallel to `symbols`; `null` means the refresh holds no row for it.
+ * @returns The halted and the unknown symbols, each in `symbols` order.
+ */
+export const tradingStatus = (
+  symbols: readonly string[],
+  rawInfos: readonly (string | null)[],
+): TradingStatus => {
+  const halted: string[] = [];
+  const unknown: string[] = [];
+  symbols.forEach((symbol, i) => {
+    const raw = rawInfos[i] ?? null;
+    if (raw === null) {
+      unknown.push(symbol);
+      return;
+    }
+    const { status } = JSON.parse(raw) as { status: string };
+    if (status !== 'TRADING') halted.push(`${symbol} (Binance status ${status})`);
+  });
+  return { halted, unknown };
+};
 
 /**
  * Build the per-profile digest closure. The returned function fetches one
@@ -59,6 +96,27 @@ export const createAliveDigest = (
   deps: AliveDigestDeps,
 ): ((profile: ActiveProfile) => Promise<void>) => {
   return async (profile: ActiveProfile) => {
+    // Logged before the mute and no-notifier exits: those profiles need the line most, since no message will carry it.
+    let status: TradingStatus = { halted: [], unknown: [] };
+    // The digest is the daily proof of life and a single failed profile is not retried, so a failed status read must not cost it the message.
+    try {
+      if (profile.symbols.length > 0) {
+        status = tradingStatus(profile.symbols, await deps.readSymbolInfos(profile));
+      }
+    } catch (err) {
+      status = { halted: [], unknown: profile.symbols };
+      deps.logger.warn(
+        { err, profileId: profile.profileId },
+        'alive: reading the exchange-info cache failed',
+      );
+    }
+    const { halted, unknown } = status;
+    if (halted.length > 0 || unknown.length > 0) {
+      deps.logger.warn(
+        { profileId: profile.profileId, halted, unknown },
+        "alive: some of this profile's symbols are not known to be trading",
+      );
+    }
     if (!(await deps.isEventEnabled(profile.operatorId, profile.accountId, profile.profileId))) {
       deps.logger.debug(
         { profileId: profile.profileId },
@@ -90,19 +148,37 @@ export const createAliveDigest = (
     const shown = held.slice(0, HOLDINGS_CAP).map((h) => `${h.total.toString()} ${h.asset}`);
     const more = held.length > HOLDINGS_CAP ? ` +${held.length - HOLDINGS_CAP} more` : '';
     const symbolCount = profile.symbols.length;
+    const ofSymbols = `of ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}`;
+    const problems = [
+      ...(halted.length > 0
+        ? [
+            `Binance is not trading ${halted.length} ${ofSymbols}. The bot cannot buy or sell there until Binance reopens it.`,
+          ]
+        : []),
+      ...(unknown.length > 0
+        ? [
+            `The bot could not check whether Binance is trading ${unknown.length} ${ofSymbols}. If this repeats tomorrow, the pair may be delisted.`,
+          ]
+        : []),
+    ];
     const name = await deps.resolveProfileName(
       profile.operatorId,
       profile.accountId,
       profile.profileId,
     );
     const message: NotifyMessage = {
-      severity: 'info',
+      severity: problems.length > 0 ? 'warn' : 'info',
       topic: 'alive',
       title: 'Periodic summary',
       ...(name ? { profile: name } : {}),
-      body: `Running normally. ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} active.`,
+      body:
+        problems.length > 0
+          ? `Running. ${problems.join(' ')}`
+          : `Running normally. ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} active.`,
       fields: [
         { label: 'Symbols', value: symbolCount > 0 ? profile.symbols.join(', ') : 'none' },
+        ...(halted.length > 0 ? [{ label: 'Not trading', value: halted.join(', ') }] : []),
+        ...(unknown.length > 0 ? [{ label: 'Not checked', value: unknown.join(', ') }] : []),
         { label: 'Holdings', value: shown.length > 0 ? shown.join(', ') + more : 'none' },
       ],
     };

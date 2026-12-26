@@ -226,10 +226,25 @@ export const momentumNotes: FieldNotes = {
     expect:
       'The research used 4 ATRs of the signal candle. Most trades win small, while a stop-out loses about six ATRs with a 6 ATR trail.',
   },
+  'deepDip.atrPeriod': {
+    when: 'Only with `entryTrigger: deepDip`. Raise it to make the dip level react more slowly to a volatility burst.',
+    expect:
+      'The 2025 to 2026 research used 14. A later re-test over 7 to 48 candles found 18 to 24 made more over 365 days and 18 months, so 7 to 28 is allowed. It does not change the trailing stop, which has its own period.',
+  },
   'deepDip.maxHoldBars': {
     when: 'Only with `entryTrigger: deepDip`. Shorten it to give up on a bounce that is not coming sooner.',
     expect:
       'Counted in candles of `candleInterval`, so 48 is two days on `1h`. A position still open then is sold at market.',
+  },
+  'deepDip.minFallingSiblings': {
+    when: 'Only with `entryTrigger: deepDip`, on a profile trading several coins. Set it to 2 to buy only market-wide drops; leave it at 0 on a profile with one or two coins.',
+    expect:
+      'A dip is refused as `deep-dip-alone` while fewer other coins of the profile are falling in the same candle. In the 2025 to 2026 1h research on 33 pre-chosen coins the refused dips lost about 2% a trade. Fewer buys, about one in fifteen skipped. A single-coin backtest with it on never buys.',
+  },
+  'deepDip.siblingDropAtrMultiple': {
+    when: 'Only while `deepDip.minFallingSiblings` is above 0. Raise it to ask for a harder fall from the other coins before a dip counts as market-wide.',
+    expect:
+      'The research used 1 ATR; 1.5 and 2 gave similar results. A larger value refuses more dips, including some that would have bounced.',
   },
   'trendQuality.lookback': {
     when: 'Only with `entryTrigger: trendQuality`. Shorten it for more, shorter-lived trends; lengthen it for fewer, steadier ones.',

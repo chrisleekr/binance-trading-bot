@@ -1754,19 +1754,26 @@ describe('ensureCostBasisFromTrades (cost-basis reconstruction step)', () => {
   const makeScope = (
     row: { state: unknown } | null,
     ledger: { avgEntryPrice: string; quantity: string } | null,
-  ): { scope: Scope; upsert: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> } => {
+  ): {
+    scope: Scope;
+    upsert: ReturnType<typeof vi.fn>;
+    remove: ReturnType<typeof vi.fn>;
+    appendLog: ReturnType<typeof vi.fn>;
+  } => {
     const upsert = vi.fn(async () => undefined);
     const remove = vi.fn(async () => undefined);
+    const appendLog = vi.fn(async () => undefined);
     const scope = {
       scope: SCOPE,
       profile: {
         findById: vi.fn(async () => ({ strategyName: 'trailing-trade', config: {} })),
       },
+      actionLogs: { append: appendLog },
       avgEntryPrices: { findBySymbol: vi.fn(async () => ledger), upsert, remove },
       conditionStates: { recordCondition: vi.fn(async () => ({ changed: false, sinceMs: null })) },
       symbolStates: { findBySymbol: vi.fn(async () => row) },
     } as unknown as Scope;
-    return { scope, upsert, remove };
+    return { scope, upsert, remove, appendLog };
   };
 
   // Every bound input is spelled out here, `null` included. `tsconfig.test.json` type-checks this factory, so an omitted field fails to compile — but a value bound is still only as armed as the price and floor each case remembers to override, and a case that overrides `walletFree` alone exercises the increment bound and nothing else.
@@ -1821,6 +1828,71 @@ describe('ensureCostBasisFromTrades (cost-basis reconstruction step)', () => {
       avgEntryPrice: '50',
       heldQuantity: '2',
     });
+  });
+
+  it('tells the operator, in the profile log, that a wallet balance was taken over as a position', async () => {
+    const { scope, appendLog } = makeScope(null, null);
+    await ensureCostBasisFromTrades(
+      { logger: fakeLogger, symbolStateDeps: symbolStateDeps() },
+      scope,
+      POSITION,
+      client(vi.fn(async () => [buyFill({})])),
+      target(),
+    );
+    expect(appendLog).toHaveBeenCalledTimes(1);
+    expect(appendLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        symbol: 'BTCUSDT',
+        level: 'warn',
+        msg: expect.stringContaining('Took over 2 BTC already in the wallet'),
+        ctx: {
+          source: 'reconcile',
+          topic: 'wallet-position-adopted',
+          avgEntryPrice: '50',
+          quantity: '2',
+        },
+      }),
+    );
+  });
+
+  it('writes no take-over notice when nothing was adopted', async () => {
+    // A known position and an empty trade history both leave the wallet as it was, so a notice there would announce an adoption that did not happen.
+    const known = makeScope(
+      { state: { schemaVersion: '2.0.0', avgEntryPrice: '40', heldQuantity: '2' } },
+      null,
+    );
+    const empty = makeScope(null, null);
+    const deps = { logger: fakeLogger, symbolStateDeps: symbolStateDeps() };
+    await ensureCostBasisFromTrades(
+      deps,
+      known.scope,
+      POSITION,
+      client(vi.fn(async () => [buyFill({})])),
+      target(),
+    );
+    await ensureCostBasisFromTrades(
+      deps,
+      empty.scope,
+      POSITION,
+      client(vi.fn(async () => [])),
+      target(),
+    );
+    expect(known.appendLog).not.toHaveBeenCalled();
+    expect(empty.appendLog).not.toHaveBeenCalled();
+  });
+
+  it('keeps the adopted position when the take-over notice cannot be written', async () => {
+    const { scope, upsert, appendLog } = makeScope(null, null);
+    appendLog.mockRejectedValueOnce(new Error('db down'));
+    const action = await ensureCostBasisFromTrades(
+      { logger: fakeLogger, symbolStateDeps: symbolStateDeps() },
+      scope,
+      POSITION,
+      client(vi.fn(async () => [buyFill({})])),
+      target(),
+    );
+    expect(action).toBe('reconstructed-from-trades');
+    expect(upsert).toHaveBeenCalledTimes(1);
   });
 
   it('skips when the strategy state already has avgEntryPrice', async () => {

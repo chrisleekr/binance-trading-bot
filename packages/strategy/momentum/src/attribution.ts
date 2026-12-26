@@ -75,6 +75,13 @@ export const momentumReasonAttribution: ReasonAttribution = {
     gloss: 'Not enough price history yet to rank this coin against the others',
     kind: 'data',
   },
+  'deep-dip-alone': {
+    setting: 'Deep dip breadth check',
+    paths: ['deepDip.minFallingSiblings', 'deepDip.siblingDropAtrMultiple'],
+    gloss:
+      'This coin was falling on its own: too few other coins in the profile were falling with it',
+    kind: 'market',
+  },
   'sizing-unconfigured': {
     setting: 'Entry sizing',
     paths: ['entrySizing.mode', 'entrySizing.amount', 'entrySizing.percent'],
