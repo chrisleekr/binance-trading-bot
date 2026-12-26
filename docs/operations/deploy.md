@@ -65,6 +65,8 @@ dc start app
 
 The last query should print the version in the image tag. `ALTER EXTENSION` must be the first command of a new session, which is why `psql` runs with `-X` (it skips `.psqlrc`); otherwise TimescaleDB refuses with "cannot be updated after the old version has already been loaded".
 
+After this update, do not go back to the previous Postgres image: it does not contain the newer extension library, so queries on the database fail. Rolling back the app does not need it. Keep the new Postgres image and roll back only the app image.
+
 ## Database migrations: boot vs. manual
 
 Migrations run **automatically on boot** — the container entrypoint (`apps/server/docker-entrypoint.sh`) runs the idempotent migration runner before the app starts, so a first-time operator does nothing here. Every `api`, `worker`, and `study` container in the split topology runs it before boot. This is safe because `packages/db/src/migrate.ts` holds a Postgres advisory lock for the session: simultaneous starts serialize, and later callers observe the migration ledger rather than racing on DDL. This also prevents a newly deployed worker from referencing an additive column before another role has applied it. The manual offline path, run by hand only when the app is not booting, is:

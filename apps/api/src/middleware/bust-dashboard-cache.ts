@@ -5,11 +5,10 @@ import { answeringRouteIndex, trackAnsweringRoute } from 'lib/endpoint-route.js'
 import type { Env } from 'types.js';
 
 /**
- * After any successful state-changing request, drop the dashboard read-through
- * caches so the SPA's immediate refetch returns fresh data instead of a blob
- * cached up to the TTL (the "action is slow to refresh" lag). Post-response and
- * best-effort: a thrown handler rejects `next()` so a failed write never busts,
- * and a Redis error is swallowed so it never turns a 2xx into a 5xx.
+ * After any successful state-changing request, drop the dashboard read-through caches so the SPA's immediate refetch returns fresh data instead of a blob cached up to the TTL (the "action is slow to refresh" lag). Post-response and best-effort: a thrown handler rejects `next()` so a failed write never busts, and a Redis error is swallowed so it never turns a 2xx into a 5xx.
+ *
+ * @param redis - Holds the cached dashboard blobs that are deleted.
+ * @returns Middleware to mount after the session resolver, because a request without a user busts nothing.
  */
 export const bustDashboardCache =
   (redis: ScopedRedis): MiddlewareHandler<Env> =>
