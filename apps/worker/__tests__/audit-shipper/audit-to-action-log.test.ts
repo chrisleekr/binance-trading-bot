@@ -297,6 +297,37 @@ describe('auditEntriesToActionLogs', () => {
     expect((row?.ctx as { technicals: unknown }).technicals).toEqual(fs);
   });
 
+  // The raw stream forgets a tick within hours, so the durable row has to answer "why was this order placed" and "why did it take so long" on its own.
+  it('keeps the strategy lines and the slow-tick timing on an order row, and adds neither key when the tick carried none', () => {
+    const strategyLogs = [
+      { level: 'info', message: 'entry', context: { dipLevel: '91', fallingSiblings: 2 } },
+    ];
+    const timing = { decidedMs: 40, executeMs: 15000 };
+    const placed = { type: 'place-order', ok: true };
+    const [row] = auditEntriesToActionLogs([
+      entry({
+        decisionTypes: ['place-order'],
+        payload: { ...results(placed), strategyLogs, timing, input: { price: '1' } },
+      }),
+    ]);
+    expect(row?.ctx).toEqual({
+      source: 'tick',
+      tickId: '00000000-0000-4000-8000-000000000793',
+      event: 'tick',
+      decisionTypes: ['place-order'],
+      clientOrderIds: [],
+      latencyMs: 5,
+      results: [placed],
+      strategyLogs,
+      timing,
+    });
+    const [bare] = auditEntriesToActionLogs([
+      entry({ decisionTypes: ['place-order'], payload: results(placed) }),
+    ]);
+    expect(Object.keys(bare?.ctx ?? {})).not.toContain('strategyLogs');
+    expect(Object.keys(bare?.ctx ?? {})).not.toContain('timing');
+  });
+
   it('summarises a place-only entry that succeeded', () => {
     const [row] = auditEntriesToActionLogs([
       entry({

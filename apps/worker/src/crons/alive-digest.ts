@@ -6,6 +6,8 @@
 // a record of what the account holds. It is gated on the profile's
 // `notify_events` subscription for the `alive` category (default on), so an
 // operator who only wants capital-safety alerts can mute the digest.
+//
+// It also names any bound symbol Binance is not trading. A halted or delisted pair sends no price updates, so nothing else in the worker ever runs for it and the profile would otherwise sit on it in silence.
 
 import { Decimal } from '@app/money';
 import type { Logger } from 'pino';
@@ -40,6 +42,8 @@ export interface AliveDigestDeps {
     accountId: AccountId,
     profileId: ProfileId,
   ) => Promise<string | null>;
+  /** The cached exchange-info JSON for each of the profile's symbols, in `profile.symbols` order and read from the keyspace of the account's Binance mode; `null` where the refresh holds no row, which is how a delisted pair reads. Never called for a profile with no symbols, so the wiring may issue one MGET, which Redis refuses with no keys. */
+  readonly readSymbolInfos: (profile: ActiveProfile) => Promise<readonly (string | null)[]>;
   readonly notifyRegistry: NotifyProviderRegistry;
   /** Public "Live demo" mode: suppresses the alive-digest dispatch. */
   readonly liveDemo?: boolean;
@@ -47,6 +51,24 @@ export interface AliveDigestDeps {
 
 /** How many held assets the digest lists before collapsing the rest into "+N more". */
 const HOLDINGS_CAP = 6;
+
+/**
+ * Pick out the symbols Binance is not trading, from the exchange-info cache the refresh cron rewrites every five minutes.
+ *
+ * @param symbols - The profile's bound symbols.
+ * @param rawInfos - Cached exchange-info JSON per symbol, parallel to `symbols`; `null` means the refresh holds no row for it.
+ * @returns One `SYMBOL (reason)` label per symbol whose Binance status is anything but `TRADING`, in `symbols` order.
+ */
+export const notTradingSymbols = (
+  symbols: readonly string[],
+  rawInfos: readonly (string | null)[],
+): string[] =>
+  symbols.flatMap((symbol, i) => {
+    const raw = rawInfos[i] ?? null;
+    if (raw === null) return [`${symbol} (no longer listed)`];
+    const { status } = JSON.parse(raw) as { status: string };
+    return status === 'TRADING' ? [] : [`${symbol} (Binance status ${status})`];
+  });
 
 /**
  * Build the per-profile digest closure. The returned function fetches one
@@ -59,6 +81,17 @@ export const createAliveDigest = (
   deps: AliveDigestDeps,
 ): ((profile: ActiveProfile) => Promise<void>) => {
   return async (profile: ActiveProfile) => {
+    // Logged before the mute and no-notifier exits: those profiles need the line most, since no message will carry it.
+    const notTrading =
+      profile.symbols.length === 0
+        ? []
+        : notTradingSymbols(profile.symbols, await deps.readSymbolInfos(profile));
+    if (notTrading.length > 0) {
+      deps.logger.warn(
+        { profileId: profile.profileId, notTrading },
+        "alive: Binance is not trading some of this profile's symbols",
+      );
+    }
     if (!(await deps.isEventEnabled(profile.operatorId, profile.accountId, profile.profileId))) {
       deps.logger.debug(
         { profileId: profile.profileId },
@@ -96,13 +129,17 @@ export const createAliveDigest = (
       profile.profileId,
     );
     const message: NotifyMessage = {
-      severity: 'info',
+      severity: notTrading.length > 0 ? 'warn' : 'info',
       topic: 'alive',
       title: 'Periodic summary',
       ...(name ? { profile: name } : {}),
-      body: `Running normally. ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} active.`,
+      body:
+        notTrading.length > 0
+          ? `Running, but Binance is not trading ${notTrading.length} of ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}. The bot cannot buy or sell there until Binance reopens it.`
+          : `Running normally. ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} active.`,
       fields: [
         { label: 'Symbols', value: symbolCount > 0 ? profile.symbols.join(', ') : 'none' },
+        ...(notTrading.length > 0 ? [{ label: 'Not trading', value: notTrading.join(', ') }] : []),
         { label: 'Holdings', value: shown.length > 0 ? shown.join(', ') + more : 'none' },
       ],
     };

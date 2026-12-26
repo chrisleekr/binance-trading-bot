@@ -1309,7 +1309,7 @@ describe('protective stop — outside Binance’s PERCENT_PRICE_BY_SIDE band', (
     expect(replacement.intent.reason).toBe('protective-stop');
     const params = replacement.params as { stopPrice: string; price: string };
     // The trigger moved off the configured `100 × 0.96` to the exchange floor.
-    expect(params.stopPrice).toBe('101.25');
+    expect(params.stopPrice).toBe('101.26');
     // The criterion that decides whether Binance accepts it: the LIMIT leg, the
     // lower of the two, must clear `reference × askMultiplierDown`. The trigger
     // is floored onto the tick grid AFTER the clamp, so this also proves that
@@ -1331,7 +1331,7 @@ describe('protective stop — outside Binance’s PERCENT_PRICE_BY_SIDE band', (
     if (replacement === undefined || replacement.type !== 'replace-order') {
       throw new Error('expected a protective-stop replacement');
     }
-    expect((replacement.params as { stopPrice: string }).stopPrice).toBe('102.21');
+    expect((replacement.params as { stopPrice: string }).stopPrice).toBe('102.23');
   });
 
   it('onBandBlock clamp leaves a stop the band already accepts exactly where it is', () => {
@@ -1398,7 +1398,7 @@ describe('protective stop — outside Binance’s PERCENT_PRICE_BY_SIDE band', (
     expect(replacement.intent.reason).toBe('protective-stop');
     // `sell.stopLossPercentage: 0.96` is a 4% stop, so 400 bips go to Binance —
     // the configured distance, where `clamp` would have moved the trigger up to
-    // 101.25 and left under 4%.
+    // 101.26 and left under 4%.
     expect(replacement.params).toEqual({
       type: 'STOP_LOSS',
       quantity: '2.0000',

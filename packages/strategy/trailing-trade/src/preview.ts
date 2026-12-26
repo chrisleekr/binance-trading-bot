@@ -373,7 +373,11 @@ export const ttPreviewLevels = (input: PreviewInput<TTConfig, TTState>): Preview
     input.config,
     input.state,
     lbp,
-    { reference: input.currentPrice, band: input.filters?.percentPriceBySide },
+    {
+      reference: input.currentPrice,
+      tick: input.filters?.tickSize,
+      band: input.filters?.percentPriceBySide,
+    },
     input.filters?.trailingDelta,
     decOrNull(input.filters?.tickSize),
   );

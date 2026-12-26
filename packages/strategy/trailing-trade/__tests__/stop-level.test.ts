@@ -203,23 +203,21 @@ const STOP_MARKET = {
   },
 } as unknown as ReturnType<typeof input>['market'];
 
-const NOW = () => 0;
-
 describe('ttStopSellPrice', () => {
   it('returns null when avgEntryPrice is missing', () => {
-    expect(ttStopSellPrice(stopConfig('0.9'), stopState(), STOP_MARKET, NOW)).toBeNull();
+    expect(ttStopSellPrice(stopConfig('0.9'), stopState(), STOP_MARKET)).toBeNull();
   });
 
   it('returns the trigger when avgEntryPrice is set', () => {
-    expect(
-      ttStopSellPrice(stopConfig('0.9'), stopState('0.0118'), STOP_MARKET, NOW)?.toString(),
-    ).toBe('0.01062');
+    expect(ttStopSellPrice(stopConfig('0.9'), stopState('0.0118'), STOP_MARKET)?.toString()).toBe(
+      '0.01062',
+    );
   });
 
   for (const stopLossPercentage of ['', '0', '1.5']) {
     it(`returns null for stopLossPercentage ${JSON.stringify(stopLossPercentage)}`, () => {
       expect(
-        ttStopSellPrice(stopConfig(stopLossPercentage), stopState('0.0118'), STOP_MARKET, NOW),
+        ttStopSellPrice(stopConfig(stopLossPercentage), stopState('0.0118'), STOP_MARKET),
       ).toBeNull();
     });
   }
@@ -234,7 +232,6 @@ describe('ttStopSellPrice', () => {
         stopConfig('0.9', { enabled: true, limitOffsetPercentage: '0.98' }),
         stopState('0.0118'),
         STOP_MARKET,
-        NOW,
       )?.toString(),
     ).toBe('0.010407');
   });
@@ -246,7 +243,6 @@ describe('ttStopSellPrice', () => {
           stopConfig('0.9', { enabled: true, limitOffsetPercentage }),
           stopState('0.0118'),
           STOP_MARKET,
-          NOW,
         )?.toString(),
       ).toBe('0.01062');
     });
@@ -258,7 +254,6 @@ describe('ttStopSellPrice', () => {
         stopConfig('0.9', { enabled: true }),
         stopState('0.0118'),
         STOP_MARKET,
-        NOW,
       )?.toString(),
     ).toBe('0.01062');
   });
@@ -269,34 +264,29 @@ describe('ttStopSellPrice', () => {
         stopConfig('0.9', { enabled: false, limitOffsetPercentage: '0.98' }),
         stopState('0.0118'),
         STOP_MARKET,
-        NOW,
       )?.toString(),
     ).toBe('0.01062');
   });
 
   it('prices the stop off the raised band reference the arm uses after a fast fall', () => {
-    // A 1m high of 100 inside the 5 minute window lifts the reference from 95 to 100, so the clamped floor is FLOOR_AT_100 (91.35 on the grid) rather than the 86.78 measured from the last trade. Entry 100 at 0.85 would stop at 85, under both.
+    // A 1m high of 100 inside the 5 minute window lifts the reference from 95 to 100, so the clamped floor is FLOOR_AT_100 (91.36 once both legs are rounded up onto the grid) rather than the 86.8 measured from the last trade. Entry 100 at 0.85 would stop at 85, under both.
     const config = stopConfig('0.85', CLAMP_ON);
     const state = stopState('100');
-    expect(
-      ttStopSellPrice(config, state, input(CLAMP_ON, '95', '100').market, NOW)?.toString(),
-    ).toBe('91.35');
-    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '95').market, NOW)?.toString()).toBe(
-      '86.78',
+    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '95', '100').market)?.toString()).toBe(
+      '91.36',
     );
+    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '95').market)?.toString()).toBe('86.8');
     // The raised floor 91.36 is at or above the last trade 90, so the clamp declines and the configured stop stands, as it does for the arm.
-    expect(
-      ttStopSellPrice(config, state, input(CLAMP_ON, '90', '100').market, NOW)?.toString(),
-    ).toBe('85');
+    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '90', '100').market)?.toString()).toBe(
+      '85',
+    );
   });
 
   it('returns null when the product underflows decimal.js to exact zero', () => {
     // An entry at decimal.js's minimum exponent is finite and positive, so it passes every input guard, yet its product with a fraction below 1 clamps to 0. A zero sell price would let the exit-blocker floor read as sellable at nothing.
     const atMinExponent = `1e${new Decimal(Decimal.minE).toFixed()}`;
     expect(new Decimal(atMinExponent).gt(0)).toBe(true);
-    expect(
-      ttStopSellPrice(stopConfig('0.9'), stopState(atMinExponent), STOP_MARKET, NOW),
-    ).toBeNull();
+    expect(ttStopSellPrice(stopConfig('0.9'), stopState(atMinExponent), STOP_MARKET)).toBeNull();
   });
 });
 
@@ -321,12 +311,10 @@ describe('the sell gate reads the resolved level, clamp included', () => {
     // The decision type alone cannot tell the 1m high was read, so pin the level: ignoring it would leave the stop at 85.
     const config = stopConfig('0.85', CLAMP_ON);
     const state = stopState('100');
-    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '92').market, NOW)?.toString()).toBe(
-      '85',
+    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '92').market)?.toString()).toBe('85');
+    expect(ttStopSellPrice(config, state, input(CLAMP_ON, '92', '95').market)?.toString()).toBe(
+      '86.8',
     );
-    expect(
-      ttStopSellPrice(config, state, input(CLAMP_ON, '92', '95').market, NOW)?.toString(),
-    ).toBe('86.78');
     // A 1m high of 100 would lift the floor to 91.36, under 92 as well; at 91 it would sit above the last trade, so the clamp stands aside and the position is not sold by it.
     expect(evaluateSellGate(input(CLAMP_ON, '91', '100'), held()).kind).toBe('noop');
   });
@@ -415,7 +403,7 @@ describe('the exit rung and the protective-stop arm price one position identical
       params: { type: 'STOP_LOSS_LIMIT', stopPrice: '0.00000225', price: ARM_LIMIT },
     });
     expect(
-      ttStopSellPrice(COARSE_CONFIG, coarseState('45'), coarseInput('45').market, NOW)?.toFixed(),
+      ttStopSellPrice(COARSE_CONFIG, coarseState('45'), coarseInput('45').market)?.toFixed(),
     ).toBe(ARM_LIMIT);
   });
 
@@ -431,7 +419,6 @@ describe('the exit rung and the protective-stop arm price one position identical
       COARSE_CONFIG,
       coarseState('44.5'),
       coarseInput('44.5').market,
-      NOW,
     );
     expect(rung.stopInfeasible).toMatchObject({
       heldQuantity: '44.5',
@@ -442,7 +429,7 @@ describe('the exit rung and the protective-stop arm price one position identical
     // And the two still agree one step up, where the arm does place: a rung that
     // only ever refused would agree here by being uselessly strict.
     expect(
-      assessHeldDownsideExit(COARSE_CONFIG, coarseState('45'), coarseInput('45').market, NOW)
+      assessHeldDownsideExit(COARSE_CONFIG, coarseState('45'), coarseInput('45').market)
         .stopInfeasible,
     ).toBeNull();
   });
@@ -452,7 +439,7 @@ describe('the exit rung and the protective-stop arm price one position identical
     // the nearest tick would price them at 0.00000226 and 0.00000224. Every tick of
     // extra price buys the position notional it does not have, which is the exact
     // direction that lets this rung claim sellable what the arm refuses.
-    const price = ttStopSellPrice(COARSE_CONFIG, coarseState('45'), coarseInput('45').market, NOW);
+    const price = ttStopSellPrice(COARSE_CONFIG, coarseState('45'), coarseInput('45').market);
     expect(price?.toFixed()).toBe(ARM_LIMIT);
     expect(price?.lt(new Decimal('0.00000224'))).toBe(true);
   });
@@ -467,6 +454,6 @@ describe('the exit rung and the protective-stop arm price one position identical
         filters: { ...COARSE_FILTERS, tickSize: '0' },
       },
     } as unknown as ReturnType<typeof coarseInput>['market'];
-    expect(ttStopSellPrice(COARSE_CONFIG, coarseState('45'), gridless, NOW)).toBeNull();
+    expect(ttStopSellPrice(COARSE_CONFIG, coarseState('45'), gridless)).toBeNull();
   });
 });

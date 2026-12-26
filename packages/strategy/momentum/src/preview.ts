@@ -201,7 +201,11 @@ export const momentumPreviewLevels = (
     // where the emitted level cleared a preview row the projection left
     // unclamped, so skipping it is a hard failure, not a cosmetic mismatch.
     // The preview has no 1m candles or clock, so the clamp projects from the last trade: up to `avgPriceMins` after a fast fall the live stop can differ from this one, above it or, when the live clamp stands aside, below it.
-    { reference: input.currentPrice, band: input.filters?.percentPriceBySide },
+    {
+      reference: input.currentPrice,
+      tick: input.filters?.tickSize,
+      band: input.filters?.percentPriceBySide,
+    },
     // A preview projects from config and candles alone; it never sees live open orders, so it cannot pin against a resting order's stop price.
     null,
     // A preview cannot establish a fresh position epoch, so only a persisted one projects the lock.

@@ -95,6 +95,9 @@ const STAMP_TIMEOUT_MS = 100;
  */
 const REARM_WINDOW_MS = 900_000;
 
+// A tick this slow carries a timing split on its audit row. A healthy tick is well under a second, so one second marks the ticks worth explaining without adding a field to every row.
+const SLOW_TICK_MS = 1000;
+
 /**
  * How long a RECOVERABLE protective-stop refusal has to hold before the operator
  * hears about it. The exchange band tracks a moving reference price, so a stop
@@ -401,6 +404,8 @@ export const createTickHandler = (
           await stampTickMeta(clock.nowMs() - startMs, errorMessage(err));
           throw err;
         }
+        // When the decision was reached, so a slow tick can be split into deciding and acting.
+        const decidedMs = clock.nowMs() - startMs;
 
         // Record->replay frame trace: capture the verbatim Redis blobs, the
         // live-price override, the trigger, the serialisable profile slice, and the
@@ -1089,6 +1094,10 @@ export const createTickHandler = (
           // not place. Without it a re-issued order reads as a fresh decision and the
           // operator cannot tell a retry storm from normal churn.
           ...(wasRearmed ? { rearmed: true } : {}),
+          // Latency alone cannot say whether a slow tick was slow to decide or slow to act, and an order that reaches the exchange seconds late is a different fault from a slow read. Slow ticks only, so the ordinary tick pays nothing for it.
+          ...(latencyMs >= SLOW_TICK_MS
+            ? { timing: { decidedMs, executeMs: latencyMs - decidedMs } }
+            : {}),
           results: applied.map((a) => ({
             type: a.decision.type,
             ok: a.result.ok,
@@ -1105,6 +1114,8 @@ export const createTickHandler = (
                   phase: a.result.phase,
                   retryable: a.result.retryable,
                   ...(a.result.supersededByFill === true ? { supersededByFill: true } : {}),
+                  // An exchange refusal names no price, so a price-band or notional refusal cannot be explained afterwards without the trigger, limit and size that were sent.
+                  ...('params' in a.decision ? { order: a.decision.params } : {}),
                 }),
           })),
         };

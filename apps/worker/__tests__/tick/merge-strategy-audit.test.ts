@@ -52,6 +52,13 @@ describe('mergeStrategyAudit', () => {
     expect(onCollision).toHaveBeenCalledExactlyOnceWith('results');
   });
 
+  // The loop below reads the set itself, so it cannot notice a worker-owned key going missing from it. These are the payload keys the durable order row copies by name.
+  it('reserves every payload key the durable row copies by name', () => {
+    for (const key of ['results', 'strategyLogs', 'timing']) {
+      expect(RESERVED_AUDIT_KEYS.has(key), key).toBe(true);
+    }
+  });
+
   it('guards every reserved key', () => {
     const payload = workerPayload();
     const onCollision = vi.fn();

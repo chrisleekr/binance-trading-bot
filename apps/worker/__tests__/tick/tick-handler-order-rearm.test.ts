@@ -554,6 +554,8 @@ describe('tick handler — the audit tells the operator why', () => {
       reason: 'weight-limit-throttle',
       phase: 'pre-call',
       retryable: true,
+      // The prices that were sent, without which a band refusal cannot be explained afterwards.
+      order: { type: 'STOP_LOSS_LIMIT', price: '100', stopPrice: '101', quantity: '1' },
     });
   });
 });
@@ -644,6 +646,7 @@ describe('tick handler — the operator is told the order failed', () => {
       phase: 'rejected',
       retryable: false,
       supersededByFill: true,
+      order: { type: 'STOP_LOSS_LIMIT', price: '100', stopPrice: '101', quantity: '1' },
     });
   });
 

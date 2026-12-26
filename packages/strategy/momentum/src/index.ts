@@ -22,7 +22,7 @@ import { exhaustionNeed } from './exhaustion.js';
 import { obvLeadNeed } from './obv-lead.js';
 import { trendQualityNeed } from './trend-quality.js';
 import { weekendGapNeed } from './weekend-gap.js';
-import { deepDipNeed } from './deep-dip.js';
+import { deepDipBreadthSettings, deepDipNeed } from './deep-dip.js';
 import { impulseNeed } from './impulse.js';
 import { maClusterNeed } from './ma-cluster.js';
 import { momentumPositionAdapter } from './position-adapter.js';
@@ -217,8 +217,13 @@ export const momentum: Strategy<MomentumConfig, MomentumState, MomentumBundle> =
   // of the operator learning it from the first tick that could not arm a stop.
   protectiveStopBandSettings: momentumStopBandSettings,
   lintConfig: lintMomentumConfig,
-  // Only the relative-strength gate reads sibling symbols, so a profile without it pays no per-tick store read.
-  needsProfileKvFor: (config) =>
-    relativeStrengthSettings((config as { relativeStrength?: unknown }).relativeStrength).enabled,
+  // Only the relative-strength gate and the deep-dip breadth gate read sibling symbols, so a profile with neither pays no per-tick store read.
+  needsProfileKvFor: (config) => {
+    const c = config as { relativeStrength?: unknown; entryTrigger?: unknown; deepDip?: unknown };
+    return (
+      relativeStrengthSettings(c.relativeStrength).enabled ||
+      (c.entryTrigger === 'deepDip' && deepDipBreadthSettings(c.deepDip).minFallingSiblings > 0)
+    );
+  },
   tick: computeTick,
 };

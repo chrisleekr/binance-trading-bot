@@ -8,7 +8,7 @@
 
 import type { Job } from 'bullmq';
 import type { Logger } from 'pino';
-import { profileRepo } from '@app/db';
+import { profileRepo, repo as dbRepo } from '@app/db';
 import { fanOutBounded } from '@app/core/fan-out';
 import type { BootContext } from 'boot/boot-context.js';
 import { defineCron, type CronDef } from './define.js';
@@ -16,6 +16,8 @@ import { QUEUE_NAMES } from 'queues/queue-names.js';
 import type { ActiveProfile } from 'profile-manager/profile-manager.js';
 import { createAliveDigest } from './alive-digest.js';
 import { isProfileEventEnabled } from 'notifiers/notify-event.js';
+import { buildSymbolInfoKey } from 'executor/redis-namespace.js';
+import { withTestModeFallback } from './discovery/handler.js';
 
 /**
  * Bounded I/O against notifier providers. 4 is conservative — most digests
@@ -70,6 +72,12 @@ export const buildAliveCron = (ctx: BootContext): CronDef => {
     resolveProfileName: async (operatorId, accountId, profileId) => {
       const p = await profileRepo(ctx.db, operatorId, accountId, profileId);
       return (await p.profile.findById())?.name ?? null;
+    },
+    readSymbolInfos: async (profile) => {
+      const mode = withTestModeFallback(
+        await dbRepo.accounts.binanceModeById(ctx.db, profile.accountId),
+      );
+      return ctx.redis.mget(profile.symbols.map((symbol) => buildSymbolInfoKey(symbol, mode)));
     },
     notifyRegistry: ctx.notifyProviders,
     liveDemo: ctx.liveDemo,

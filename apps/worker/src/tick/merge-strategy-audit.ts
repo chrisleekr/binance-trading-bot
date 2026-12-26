@@ -33,6 +33,7 @@ export const RESERVED_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'results',
   'input',
   'strategyLogs',
+  'timing',
   'source',
   'tickId',
   '__proto__',
