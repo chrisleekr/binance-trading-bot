@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.0](https://github.com/chrisleekr/binance-trading-bot/compare/v1.12.1...v1.13.0) (2026-12-26)
+
+
+### Features
+
+* **momentum:** add deep dip breadth check and keep stops on grid ([#854](https://github.com/chrisleekr/binance-trading-bot/issues/854)) ([7abda4b](https://github.com/chrisleekr/binance-trading-bot/commit/7abda4b11d8c6a95673433c24ce74d5d20b5ea3e))
+* **web:** run the web app as a read-only browser demo ([#846](https://github.com/chrisleekr/binance-trading-bot/issues/846)) ([b939ec7](https://github.com/chrisleekr/binance-trading-bot/commit/b939ec733fd83d4b3d008540c1b70457d472dd49))
+
 ## [1.12.1](https://github.com/chrisleekr/binance-trading-bot/compare/v1.12.0...v1.12.1) (2026-12-02)
 
 
