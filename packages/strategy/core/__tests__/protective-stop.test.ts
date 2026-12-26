@@ -1513,6 +1513,22 @@ describe('clampStopToExchangeFloor', () => {
       expect(out.stop!.toFixed(6)).toBe('0.018798');
     });
 
+    it('keeps a stop off the grid when rounding up would reach the market', () => {
+      // The margin-lifted limit 98.98 rounds up to 99 and its trigger to 100, the market itself. Rounded down instead, 99 and 98 still clear the 98 band floor.
+      const coarse = {
+        stop: new Decimal('90'),
+        reference: '100',
+        limitOffset: new Decimal('0.995'),
+        band: { ...BAND, askMultiplierDown: '0.98' },
+        tick: '1',
+      } as Parameters<typeof clamp>[0];
+      const out = clamp(coarse);
+      expect(out.clamped).toBe(true);
+      expect(out.stop!.toFixed(4)).toBe('99.4774');
+      // The last trade is the market when it is the lower of the two.
+      expect(clamp({ ...coarse, lastPrice: '99.4' }).clamped).toBe(false);
+    });
+
     it('does not raise a stop already at the on-grid floor', () => {
       const stop = new Decimal('0.0189');
       expect(clamp({ ...COARSE, stop, tick: '0.0001' } as Parameters<typeof clamp>[0])).toEqual({

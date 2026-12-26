@@ -123,8 +123,9 @@ export const deepDipBreadthSettings = (
   };
 };
 
-/** What a symbol stores while it counts as falling: the candle it fell in and the two settings that defined the fall. */
+/** What a symbol stores while it counts as falling: the candle it fell in and the two settings that defined the fall. Both ends of the candle, because candles of different intervals can close at the same moment. */
 interface FallingMark {
+  readonly candleOpenMs: number;
   readonly candleCloseMs: number;
   readonly multiple: string;
   readonly atrPeriod: number;
@@ -133,18 +134,19 @@ interface FallingMark {
 /**
  * The mark a fall in the current candle is stored as, and compared against.
  *
- * @param candleCloseMs - Close time of the last closed candle of the symbol this tick is for.
+ * @param last - The last closed candle of the symbol this tick is for.
  * @param raw - The unparsed `deepDip` config block.
  * @returns The mark under the current settings.
  */
-const fallingMark = (candleCloseMs: number, raw: unknown): FallingMark => ({
-  candleCloseMs,
+const fallingMark = (last: Candle, raw: unknown): FallingMark => ({
+  candleOpenMs: last.openTimeMs,
+  candleCloseMs: last.closeTimeMs,
   multiple: deepDipBreadthSettings(raw).siblingDropAtrMultiple.toFixed(),
   atrPeriod: deepDipSettings(raw).atrPeriod,
 });
 
 /**
- * Whether a stored KV value is the wanted mark. A mark from an earlier candle has lapsed with that candle's level, and one made under another multiple or ATR period measured a different fall, so neither counts.
+ * Whether a stored KV value is the wanted mark. A mark from an earlier candle has lapsed with that candle's level, and one made under another candle interval, multiple or ATR period measured a different fall, so neither counts.
  *
  * @param value - A raw value from the profile KV snapshot (plain JSON).
  * @param want - The mark for the current candle under the current settings.
@@ -153,7 +155,8 @@ const fallingMark = (candleCloseMs: number, raw: unknown): FallingMark => ({
 const isFallingNow = (value: unknown, want: FallingMark): boolean => {
   const v = value as Partial<FallingMark> | null;
   return (
-    v?.candleCloseMs === want.candleCloseMs &&
+    v?.candleOpenMs === want.candleOpenMs &&
+    v.candleCloseMs === want.candleCloseMs &&
     v.multiple === want.multiple &&
     v.atrPeriod === want.atrPeriod
   );
@@ -180,7 +183,7 @@ export const deepDipFallingPublish = (
   const last = candles.at(-1);
   if (s.minFallingSiblings === 0 || last === undefined) return null;
   const key = `${DEEP_DIP_FALLING_KV_PREFIX}${symbol}`;
-  const mark = fallingMark(last.closeTimeMs, raw);
+  const mark = fallingMark(last, raw);
   // Checked before the ATR pass so the per-second ticks after the mark cost no Decimal work.
   if (isFallingNow(profileKv?.[key], mark)) return null;
   const reading = deepDipReading(candles, raw);
@@ -218,7 +221,7 @@ export const deepDipBreadthGate = (
   const last = candles.at(-1);
   let falling = 0;
   if (last !== undefined) {
-    const mark = fallingMark(last.closeTimeMs, raw);
+    const mark = fallingMark(last, raw);
     for (const [key, value] of Object.entries(profileKv ?? {})) {
       if (!key.startsWith(DEEP_DIP_FALLING_KV_PREFIX)) continue;
       if (key.slice(DEEP_DIP_FALLING_KV_PREFIX.length) === symbol) continue;

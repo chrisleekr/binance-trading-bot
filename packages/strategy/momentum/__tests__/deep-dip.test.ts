@@ -178,7 +178,8 @@ describe('deepDipTarget', () => {
 const GATE = { minFallingSiblings: 2 };
 const NOW = 20 * HOUR - 1;
 const fkey = (s: string): string => `${DEEP_DIP_FALLING_KV_PREFIX}${s}`;
-const mark = (candleCloseMs = NOW, multiple = '1', atrPeriod = 14) => ({
+const mark = (candleCloseMs = NOW, multiple = '1', atrPeriod = 14, intervalMs = HOUR) => ({
+  candleOpenMs: candleCloseMs - intervalMs + 1,
   candleCloseMs,
   multiple,
   atrPeriod,
@@ -226,6 +227,8 @@ describe('deepDipFallingPublish', () => {
     expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW - HOUR) })).not.toBeNull();
     expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW, '2') })).not.toBeNull();
     expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW, '1', 21) })).not.toBeNull();
+    // A 15m candle can close at the same moment as this 1h one.
+    expect(publish('90', { [fkey('AAAUSDT')]: mark(NOW, '1', 14, HOUR / 4) })).not.toBeNull();
     // A sibling's current mark is not this symbol's.
     expect(publish('90', { [fkey('BBBUSDT')]: mark() })).not.toBeNull();
   });
@@ -254,13 +257,14 @@ describe('deepDipBreadthGate', () => {
     });
   });
 
-  it('does not count its own mark, a lapsed mark, another multiple or ATR period, a malformed value or a foreign key', () => {
+  it('does not count its own mark, a lapsed mark, another multiple, ATR period or interval, a malformed value or a foreign key', () => {
     const one = { [fkey('BBBUSDT')]: mark() };
     for (const extra of [
       { [fkey('AAAUSDT')]: mark() },
       { [fkey('CCCUSDT')]: mark(NOW - HOUR) },
       { [fkey('CCCUSDT')]: mark(NOW, '2') },
       { [fkey('CCCUSDT')]: mark(NOW, '1', 21) },
+      { [fkey('CCCUSDT')]: mark(NOW, '1', 14, HOUR / 4) },
       { [fkey('CCCUSDT')]: null },
       { [fkey('CCCUSDT')]: 'falling' },
       { 'momentum:relative-strength:CCCUSDT': mark() },

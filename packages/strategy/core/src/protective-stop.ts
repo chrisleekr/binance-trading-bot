@@ -536,7 +536,7 @@ export const exchangeBandReference = (params: {
  * market than the operator asked for, which is the tradeoff of having a resting
  * order at all versus having none.
  *
- * With a `tick`, the clamped trigger is the lowest ON-GRID price whose rounded-down limit leg still clears the margin-lifted floor. Every arm rounds the trigger down to the grid and then the limit down again, and on a coarse grid (one step near 0.5% of price) those two steps hand back most of the 1% margin, so the exchange refuses the order the moment its average moves a fraction above the reference.
+ * With a `tick`, the clamped trigger is the lowest ON-GRID price whose rounded-down limit leg still clears the margin-lifted floor. Every arm rounds the trigger down to the grid and then the limit down again, and on a coarse grid (one step near 0.5% of price) those two steps hand back most of the 1% margin, so the exchange refuses the order the moment its average moves a fraction above the reference. When that on-grid price would reach the market, the level is left off the grid and the arm rounds it down, giving up part of the margin rather than the stop.
  *
  * The returned stop tracks the caller's nullability: a resolver that already
  * holds a level gets a non-null one back, so it needs no unreachable fallback
@@ -564,14 +564,15 @@ export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
 
   const limitFloor = ref.mul(down).mul(EXCHANGE_FLOOR_MARGIN);
   const step = positiveDecimal(tick);
-  // Rounding UP twice keeps the whole margin: the limit floor lands on the grid, then the trigger does, so the arm's round-down of `trigger x offset` cannot fall back under it.
-  const floor =
-    step === null
-      ? limitFloor.div(limitOffset)
-      : ceilToStep(ceilToStep(limitFloor, step).div(limitOffset), step);
-  if (!floor.lt(ref) || stop.gte(floor)) return identity;
   const last = positiveDecimal(lastPrice);
-  if (last !== null && !floor.lt(last)) return identity;
+  const market = last === null ? ref : Decimal.min(ref, last);
+  const offGrid = limitFloor.div(limitOffset);
+  // Rounding UP twice keeps the whole margin: the limit floor lands on the grid, then the trigger does, so the arm's round-down of `trigger x offset` cannot fall back under it.
+  const onGrid =
+    step === null ? offGrid : ceilToStep(ceilToStep(limitFloor, step).div(limitOffset), step);
+  // On a coarse grid that rounding can reach the market. A stop with part of the margin still protects the position and no stop does not, so fall back to the level the arm rounds down.
+  const floor = onGrid.lt(market) ? onGrid : offGrid;
+  if (!floor.lt(market) || stop.gte(floor)) return identity;
   return { stop: floor, clamped: true };
 };
 

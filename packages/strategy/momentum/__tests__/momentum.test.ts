@@ -5940,12 +5940,15 @@ describe('momentum.tick — deepDip trigger', () => {
   const fallKey = (s: string): string => `momentum:deep-dip-falling:${s}`;
   const fallen = (...symbols: string[]) =>
     Object.fromEntries(
-      symbols.map((s) => [fallKey(s), { candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 }]),
+      symbols.map((s) => [
+        fallKey(s),
+        { candleOpenMs: STAMP - HOUR + 1, candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 },
+      ]),
     );
   const ownMark = {
     type: 'set-kv',
     key: fallKey('BTCUSDT'),
-    value: { candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 },
+    value: { candleOpenMs: STAMP - HOUR + 1, candleCloseMs: STAMP, multiple: '1', atrPeriod: 14 },
   };
   const tickGated = (currentPrice: string, profileKv?: Record<string, unknown>, config = gateCfg) =>
     momentum.tick(
@@ -5996,7 +5999,12 @@ describe('momentum.tick — deepDip trigger', () => {
     const stale = Object.fromEntries(
       ['ETHUSDT', 'SOLUSDT'].map((s) => [
         fallKey(s),
-        { candleCloseMs: STAMP - HOUR, multiple: '1', atrPeriod: 14 },
+        {
+          candleOpenMs: STAMP - 2 * HOUR + 1,
+          candleCloseMs: STAMP - HOUR,
+          multiple: '1',
+          atrPeriod: 14,
+        },
       ]),
     );
     expect(tickGated('91', stale).decisions.at(-1)).toEqual({ type: 'noop' });

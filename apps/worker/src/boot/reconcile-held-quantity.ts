@@ -836,7 +836,7 @@ export const ensureCostBasisFromTrades = async (
       time: new Date(),
       symbol: target.symbol,
       level: 'warn',
-      msg: `Took over ${reconstructed.quantity} ${target.baseAsset} already in the wallet that this profile was not tracking. Average buy price from Binance trade history: ${reconstructed.avgEntryPrice}. The profile now treats it as its own position: it will sell on its own exit rules and, if its protective stop is turned on, place a resting sell order that limits the loss. To keep these coins yourself, remove ${target.symbol} from this profile, then cancel any open sell order for it on Binance. Removing the symbol does not cancel a stop that is already placed.`,
+      msg: `Took over ${reconstructed.quantity} ${target.baseAsset} already in the wallet that this profile was not tracking. Average buy price from Binance trade history: ${reconstructed.avgEntryPrice}. The profile now treats it as its own position: it will sell on its own exit rules and, if its protective stop is turned on, place a resting sell order that limits the loss. To keep these coins yourself: if discovery is on, block ${target.symbol} on the Discovery page so it is not added again. Then remove it from this profile, wait a minute, and cancel any open sell order for it on Binance. Removing the symbol does not cancel a stop that is already placed.`,
       ctx: {
         source: 'reconcile',
         topic: 'wallet-position-adopted',
