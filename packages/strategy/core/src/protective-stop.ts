@@ -536,11 +536,14 @@ export const exchangeBandReference = (params: {
  * market than the operator asked for, which is the tradeoff of having a resting
  * order at all versus having none.
  *
- * With a `tick`, the clamped trigger is the lowest ON-GRID price whose rounded-down limit leg still clears the margin-lifted floor. Every arm rounds the trigger down to the grid and then the limit down again, and on a coarse grid (one step near 0.5% of price) those two steps hand back most of the 1% margin, so the exchange refuses the order the moment its average moves a fraction above the reference. When that on-grid price would reach the market, the level is left off the grid and the arm rounds it down, giving up part of the margin rather than the stop.
+ * With a `tick`, the clamped trigger is the lowest ON-GRID price whose rounded-down limit leg still clears the margin-lifted floor. Every arm rounds the trigger down to the grid and then the limit down again, and on a coarse grid (one step near 0.5% of price) those two steps hand back most of the 1% margin, so the exchange refuses the order the moment its average moves a fraction above the reference. When that on-grid price would reach the market, the level is left off the grid and the arm rounds it down, giving up some or all of the margin. The exchange may then refuse it, which leaves the position no worse off than standing aside.
  *
  * The returned stop tracks the caller's nullability: a resolver that already
  * holds a level gets a non-null one back, so it needs no unreachable fallback
  * branch to satisfy the type.
+ *
+ * @param params - `stop` is the trigger the config asks for and `limitOffset` the fraction of it the limit leg is priced at. `reference`, `band`, `lastPrice` and `tick` are the {@link StopBandContext} fields.
+ * @returns The trigger to use, and whether it was raised. `clamped` false always comes with the `stop` that was passed in.
  */
 export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
   readonly stop: TStop;
@@ -570,7 +573,7 @@ export const clampStopToExchangeFloor = <TStop extends Decimal | null>(params: {
   // Rounding UP twice keeps the whole margin: the limit floor lands on the grid, then the trigger does, so the arm's round-down of `trigger x offset` cannot fall back under it.
   const onGrid =
     step === null ? offGrid : ceilToStep(ceilToStep(limitFloor, step).div(limitOffset), step);
-  // On a coarse grid that rounding can reach the market. A stop with part of the margin still protects the position and no stop does not, so fall back to the level the arm rounds down.
+  // On a coarse grid that rounding can reach the market. Fall back to the level the arm rounds down: that can use up the margin and be refused, but where it clears the band the position gets a stop instead of none.
   const floor = onGrid.lt(market) ? onGrid : offGrid;
   if (!floor.lt(market) || stop.gte(floor)) return identity;
   return { stop: floor, clamped: true };
