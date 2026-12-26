@@ -7,6 +7,6 @@ if grep -qiF 'tampered' "$target" 2>/dev/null; then
   exit 0
 fi
 case "$target" in
-  */promtool) echo "d0d2e0b6de44079416d2e5ea3c3fa8c9eed83bed1ad2cdd549a1bb644d8b4456  ${target}" ;;
-  *) echo "6a726885328ad9efebbf36e876ce2fb6225468a71fd1e7ce3ba666d5f4d97a84  ${target}" ;;
+  */promtool) echo "45a75c8a8e24b3eb2778110ab21ead3c896c6fa2a2b5cf7ebdfd7e695f0d13ed  ${target}" ;;
+  *) echo "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427  ${target}" ;;
 esac
