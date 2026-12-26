@@ -4767,7 +4767,7 @@ describe('momentum.tick — protective stop outside the exchange price band', ()
           ...BAND_FILTERS,
           percentPriceBySide: { ...BAND_FILTERS.percentPriceBySide!, askMultiplierDown: '0.8' },
         },
-        oneMinute: [minute(-120_000, '0.828'), minute(-600_000, '0.900')],
+        oneMinute: [minute(-600_000, '0.900'), minute(-120_000, '0.828')],
       }),
     );
     expect(out.nextState.protectiveStopBlocker).toBeNull();

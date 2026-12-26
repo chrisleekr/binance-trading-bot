@@ -82,10 +82,20 @@ export const createAliveDigest = (
 ): ((profile: ActiveProfile) => Promise<void>) => {
   return async (profile: ActiveProfile) => {
     // Logged before the mute and no-notifier exits: those profiles need the line most, since no message will carry it.
-    const notTrading =
-      profile.symbols.length === 0
-        ? []
-        : notTradingSymbols(profile.symbols, await deps.readSymbolInfos(profile));
+    let notTrading: readonly string[] = [];
+    let statusUnknown = false;
+    // The digest is the daily proof of life and a single failed profile is not retried, so a failed status read must not cost it the message.
+    try {
+      if (profile.symbols.length > 0) {
+        notTrading = notTradingSymbols(profile.symbols, await deps.readSymbolInfos(profile));
+      }
+    } catch (err) {
+      statusUnknown = true;
+      deps.logger.warn(
+        { err, profileId: profile.profileId },
+        'alive: could not check whether Binance is trading the symbols of this profile',
+      );
+    }
     if (notTrading.length > 0) {
       deps.logger.warn(
         { profileId: profile.profileId, notTrading },
@@ -123,6 +133,13 @@ export const createAliveDigest = (
     const shown = held.slice(0, HOLDINGS_CAP).map((h) => `${h.total.toString()} ${h.asset}`);
     const more = held.length > HOLDINGS_CAP ? ` +${held.length - HOLDINGS_CAP} more` : '';
     const symbolCount = profile.symbols.length;
+    const symbolNoun = symbolCount === 1 ? 'symbol' : 'symbols';
+    let body = `Running normally. ${symbolCount} ${symbolNoun} active.`;
+    if (statusUnknown) {
+      body = `Running with ${symbolCount} ${symbolNoun}, but the bot could not check whether Binance is trading ${symbolCount === 1 ? 'it' : 'them'}.`;
+    } else if (notTrading.length > 0) {
+      body = `Running, but Binance is not trading ${notTrading.length} of ${symbolCount} ${symbolNoun}. The bot cannot buy or sell there until Binance reopens it.`;
+    }
     const name = await deps.resolveProfileName(
       profile.operatorId,
       profile.accountId,
@@ -133,10 +150,7 @@ export const createAliveDigest = (
       topic: 'alive',
       title: 'Periodic summary',
       ...(name ? { profile: name } : {}),
-      body:
-        notTrading.length > 0
-          ? `Running, but Binance is not trading ${notTrading.length} of ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'}. The bot cannot buy or sell there until Binance reopens it.`
-          : `Running normally. ${symbolCount} ${symbolCount === 1 ? 'symbol' : 'symbols'} active.`,
+      body,
       fields: [
         { label: 'Symbols', value: symbolCount > 0 ? profile.symbols.join(', ') : 'none' },
         ...(notTrading.length > 0 ? [{ label: 'Not trading', value: notTrading.join(', ') }] : []),

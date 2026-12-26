@@ -2173,6 +2173,14 @@ describe('exchangeBandReference', () => {
     expect(ref({ currentPrice: '0.0212', minuteCandles: candles })).toBe('0.0213');
   });
 
+  it('stops reading candles at the edge of the window', () => {
+    const outside = minute(NOW - 600_000, '0.95');
+    const read = vi.fn(() => '0.95');
+    Object.defineProperty(outside, 'high', { get: read });
+    ref({ minuteCandles: [outside, outside, minute(NOW - 540_000, '0.95'), minute(NOW, '0.81')] });
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('reads a candle with an unparseable volume as one that printed no trade', () => {
     expect(
       ref({

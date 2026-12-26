@@ -188,6 +188,32 @@ describe('createAliveDigest', () => {
   });
 
   it.each([
+    ['the cache read fails', async () => Promise.reject(new Error('redis down'))],
+    ['a cached row is not JSON', async () => ['{broken']],
+  ])('still sends the digest, without claiming all is normal, when %s', async (_label, read) => {
+    const send = vi.fn<AnyNotifyProvider['send']>(async () => undefined);
+    const warn = vi.fn();
+    await createAliveDigest({
+      logger: { ...stubLogger, warn } as unknown as Logger,
+      resolveBinance: async () => restWith([]),
+      listNotifiers: async () => [notifierRow()],
+      readSymbolInfos: read,
+      isEventEnabled: async () => true,
+      resolveProfileName: async () => null,
+      notifyRegistry: {
+        get: (name: string) => (name === 'slack' ? { name: 'slack', send } : undefined),
+      } as unknown as NotifyProviderRegistry,
+    })(profile);
+    expect(send.mock.calls[0]?.[0].message.body).toBe(
+      'Running with 1 symbol, but the bot could not check whether Binance is trading it.',
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: 'p1' }),
+      expect.stringContaining('could not check'),
+    );
+  });
+
+  it.each([
     ['muted', { isEventEnabled: async () => false, listNotifiers: async () => [notifierRow()] }],
     ['without a notifier', { isEventEnabled: async () => true, listNotifiers: async () => [] }],
   ])('logs a not-trading symbol even when the profile is %s', async (_label, gates) => {

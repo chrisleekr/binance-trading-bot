@@ -487,7 +487,7 @@ export interface StopBandContext {
  * `currentPrice` unchanged on every ambiguity: no band, a band that is not an object, an unusable `avgPriceMins`, an unparseable `currentPrice`, or no candle inside the window. A candle whose `high` is not a positive finite number is skipped. When no supplied candle traded the anchor is unknown, so every candle counts.
  *
  * @param params.currentPrice - The last trade price, the floor the result never drops below.
- * @param params.minuteCandles - 1m candles, forming one included; `high`, `openTimeMs`, `closeTimeMs` and `volume` are read, and a candle with no positive `volume` printed no trade.
+ * @param params.minuteCandles - 1m candles, oldest first, forming one included; `high`, `openTimeMs`, `closeTimeMs` and `volume` are read, and a candle with no positive `volume` printed no trade.
  * @param params.band - The symbol's published band, read for `avgPriceMins` only.
  * @returns A decimal string, never below `currentPrice`.
  */
@@ -503,17 +503,15 @@ export const exchangeBandReference = (params: {
   if (current === null || typeof mins !== 'number' || !Number.isFinite(mins) || mins <= 0) {
     return currentPrice;
   }
-  let lastTradeOpenMs: number | null = null;
-  for (const candle of minuteCandles) {
-    if (positiveDecimal(candle.volume) === null) continue;
-    if (lastTradeOpenMs === null || candle.openTimeMs > lastTradeOpenMs) {
-      lastTradeOpenMs = candle.openTimeMs;
-    }
-  }
-  const cutoff = lastTradeOpenMs === null ? null : lastTradeOpenMs - mins * 60_000;
+  let cutoff: number | null = null;
   let highest = current;
-  for (const candle of minuteCandles) {
-    if (cutoff !== null && candle.closeTimeMs <= cutoff) continue;
+  // Every held tick runs this over up to 999 candles, so walk back from the newest and stop at the window's edge instead of parsing them all.
+  for (let i = minuteCandles.length - 1; i >= 0; i -= 1) {
+    const candle = minuteCandles[i]!;
+    if (cutoff === null && positiveDecimal(candle.volume) !== null) {
+      cutoff = candle.openTimeMs - mins * 60_000;
+    }
+    if (cutoff !== null && candle.closeTimeMs <= cutoff) break;
     const high = positiveDecimal(candle.high);
     if (high !== null && high.gt(highest)) highest = high;
   }
