@@ -378,7 +378,7 @@ The in-app form and the table below are generated from the same schema, so the f
 
 --8<-- "docs/\_generated/config/momentum.md"
 
-Per-symbol overrides may change any field except `candleInterval` (it drives the shared price feed) and `accountCap` (account-wide, not per-symbol).
+A per-symbol override may change only `entrySizing`, `ema`, `trailingStopPct`, `entryMarginPct`, `atrTrailingStop`, `riskSizing`, `profitTrail`, `breakEvenLock`, `trendFilter`, `protectiveStop` and `entryExtension`. Any other field is rejected and always comes from the profile, so all coins of a profile share one entry trigger and one set of `deepDip` settings.
 
 ## A starting configuration
 

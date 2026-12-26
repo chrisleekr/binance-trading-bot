@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from 'pino';
 import type { AnyNotifyProvider, NotifyProviderRegistry } from '@app/notify';
 
-import { createAliveDigest, notTradingSymbols } from '../../src/crons/alive-digest.js';
+import { createAliveDigest, tradingStatus } from '../../src/crons/alive-digest.js';
 import type { NotifierRowInput } from '../../src/notifiers/lookup.js';
 import type { ActiveProfile } from '../../src/profile-manager/profile-manager.js';
 
@@ -162,7 +162,7 @@ describe('createAliveDigest', () => {
     expect(message.message.fields?.find((f) => f.label === 'Holdings')?.value).toContain('+2 more');
   });
 
-  it('raises the digest to a warning that names each symbol Binance is not trading', async () => {
+  it('raises the digest to a warning that tells halted symbols from ones it could not check', async () => {
     const send = vi.fn<AnyNotifyProvider['send']>(async () => undefined);
     await createAliveDigest({
       logger: stubLogger,
@@ -180,11 +180,12 @@ describe('createAliveDigest', () => {
     if (!arg) throw new Error('expected one notification');
     expect(arg.message.severity).toBe('warn');
     expect(arg.message.body).toBe(
-      'Running, but 2 of 3 symbols cannot be traded right now. The bot cannot buy or sell there until Binance reports the pair as trading.',
+      'Running. Binance is not trading 1 of 3 symbols. The bot cannot buy or sell there until Binance reopens it. The bot could not check whether Binance is trading 1 of 3 symbols. If this repeats tomorrow, the pair may be delisted.',
     );
     expect(arg.message.fields?.find((f) => f.label === 'Not trading')?.value).toBe(
-      'PNUTUSDT (Binance status BREAK), OLDUSDT (no exchange data, possibly delisted)',
+      'PNUTUSDT (Binance status BREAK)',
     );
+    expect(arg.message.fields?.find((f) => f.label === 'Not checked')?.value).toBe('OLDUSDT');
   });
 
   it.each([
@@ -205,11 +206,11 @@ describe('createAliveDigest', () => {
       } as unknown as NotifyProviderRegistry,
     })(profile);
     expect(send.mock.calls[0]?.[0].message.body).toBe(
-      'Running with 1 symbol, but the bot could not check whether Binance is trading it.',
+      'Running. The bot could not check whether Binance is trading 1 of 1 symbol. If this repeats tomorrow, the pair may be delisted.',
     );
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: 'p1' }),
-      expect.stringContaining('could not check'),
+      expect.stringContaining('cache failed'),
     );
   });
 
@@ -227,8 +228,8 @@ describe('createAliveDigest', () => {
       ...gates,
     })(profile);
     expect(warn).toHaveBeenCalledWith(
-      { profileId: 'p1', notTrading: ['BTCUSDT (Binance status BREAK)'] },
-      expect.stringContaining('cannot be traded'),
+      { profileId: 'p1', halted: ['BTCUSDT (Binance status BREAK)'], unknown: [] },
+      expect.stringContaining('not known to be trading'),
     );
   });
 
@@ -261,17 +262,17 @@ describe('createAliveDigest', () => {
   });
 });
 
-describe('notTradingSymbols', () => {
-  it('keeps symbol order and reads a missing cache row as delisted', () => {
+describe('tradingStatus', () => {
+  it('keeps symbol order and counts a missing cache row as unknown, not halted', () => {
     expect(
-      notTradingSymbols(
+      tradingStatus(
         ['AUSDT', 'BUSDT', 'CUSDT', 'DUSDT'],
         [null, TRADING, JSON.stringify({ status: 'HALT' }), TRADING],
       ),
-    ).toEqual(['AUSDT (no exchange data, possibly delisted)', 'CUSDT (Binance status HALT)']);
+    ).toEqual({ halted: ['CUSDT (Binance status HALT)'], unknown: ['AUSDT'] });
   });
 
   it('returns nothing for a profile with no symbols', () => {
-    expect(notTradingSymbols([], [])).toEqual([]);
+    expect(tradingStatus([], [])).toEqual({ halted: [], unknown: [] });
   });
 });
